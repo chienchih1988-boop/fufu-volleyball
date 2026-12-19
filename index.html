@@ -261,8 +261,7 @@
   </div>
 
   <div class="hint">
-    單人模式：<b>A/D 或 ←/→</b> 移動　<b>W 或 ↑</b> 跳躍　<b>空白鍵 / Enter / F</b> 殺球與撲救　<b>P / Esc</b> 暫停｜
-    雙人模式：1P（<b>A/D/W/空白鍵</b>）　2P（<b>←/→/↑/Enter</b>）
+    單人：<b>A/D/W/S 或 方向鍵</b>　<b>空白鍵/Enter/F</b> 殺球與撲救（空中搭配<b>上/下/左/右</b>打出 8 種球路）　<b>P/Esc</b> 暫停｜雙人：1P <b>WASD+空白</b>　2P <b>方向鍵+Enter</b>
   </div>
 
   <div class="touch-pad">
@@ -271,6 +270,7 @@
       <div class="touch-btn" data-key="p1Right">▶</div>
     </div>
     <div class="touch-group">
+      <div class="touch-btn" data-key="p1Down" style="width:52px;font-size:15px;">▼</div>
       <div class="touch-btn" data-key="p1Jump">▲</div>
       <div class="touch-btn action" data-key="p1Hit">殺球</div>
     </div>
@@ -419,11 +419,11 @@
   // --- P2P Online State ---
   const ROOM_PREFIX = 'fufu-vb-';
   let peer = null, conn = null, netRole = null, currentRoomCode = '';
-  let remoteInput = { left: false, right: false, jump: false, hit: false, hitPressed: false };
+  let remoteInput = { left: false, right: false, up: false, down: false, jump: false, hit: false, hitPressed: false };
   let prevRemoteHit = false, lastNetSend = 0, pendingSfx = [];
 
   // --- Input ---
-  const keys = {}, touch = { p1Left: false, p1Right: false, p1Jump: false, p1Hit: false };
+  const keys = {}, touch = { p1Left: false, p1Right: false, p1Down: false, p1Jump: false, p1Hit: false };
   let prevP1Hit = false, prevP2Hit = false;
   window.addEventListener('keydown', e => {
     if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space',' '].includes(e.key) || e.code === 'Space') e.preventDefault();
@@ -466,7 +466,7 @@
     if (conn) { try { conn.close(); } catch (e) {} conn = null; }
     if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
     netRole = null; currentRoomCode = '';
-    remoteInput = { left: false, right: false, jump: false, hit: false, hitPressed: false };
+    remoteInput = { left: false, right: false, up: false, down: false, jump: false, hit: false, hitPressed: false };
     prevRemoteHit = false; netRoomInfo.style.display = 'none';
   }
   function goHome() {
@@ -501,7 +501,9 @@
       if (!data) return;
       if (data.t === 'in') {
         const hit = !!data.h;
-        remoteInput.left = !!data.l; remoteInput.right = !!data.r; remoteInput.jump = !!data.j;
+        remoteInput.left = !!data.l; remoteInput.right = !!data.r;
+        remoteInput.up = !!data.u; remoteInput.down = !!data.d;
+        remoteInput.jump = !!data.j;
         remoteInput.hitPressed = hit && !prevRemoteHit; remoteInput.hit = hit; prevRemoteHit = hit;
       } else if (data.t === 'look' && data.lk) { Object.assign(p2Look, data.lk); }
       else if (data.t === 'restart') startGame('online_host');
@@ -624,18 +626,20 @@
   function readP1Input() {
     const left = !!(keys['KeyA'] || (mode !== '2p' && keys['ArrowLeft']) || touch.p1Left);
     const right = !!(keys['KeyD'] || (mode !== '2p' && keys['ArrowRight']) || touch.p1Right);
-    const jump = !!(keys['KeyW'] || (mode !== '2p' && keys['ArrowUp']) || touch.p1Jump);
+    const up = !!(keys['KeyW'] || (mode !== '2p' && keys['ArrowUp']) || touch.p1Jump);
+    const down = !!(keys['KeyS'] || (mode !== '2p' && keys['ArrowDown']) || touch.p1Down);
+    const jump = up;
     const hit = !!(keys['Space'] || keys['KeyF'] || (mode !== '2p' && (keys['Enter'] || keys['KeyZ'])) || touch.p1Hit);
     const hitPressed = hit && !prevP1Hit; prevP1Hit = hit;
-    return { left, right, jump, hit, hitPressed };
+    return { left, right, up, down, jump, hit, hitPressed };
   }
   function readP2Input() {
     if (mode === 'online_host') { const inp = { ...remoteInput }; remoteInput.hitPressed = false; return inp; }
     if (mode === '2p') {
-      const left = !!keys['ArrowLeft'], right = !!keys['ArrowRight'], jump = !!keys['ArrowUp'];
+      const left = !!keys['ArrowLeft'], right = !!keys['ArrowRight'], up = !!keys['ArrowUp'], down = !!keys['ArrowDown'];
       const hit = !!(keys['Enter'] || keys['Slash'] || keys['ShiftRight']);
       const hitPressed = hit && !prevP2Hit; prevP2Hit = hit;
-      return { left, right, jump, hit, hitPressed };
+      return { left, right, up, down, jump: up, hit, hitPressed };
     }
     const cfg = {
       easy: { speed: 0.72, reactX: 0.55, spikeChance: 0.18, err: 56 },
@@ -658,7 +662,15 @@
       if (!p2.onGround && distX < 105 && Math.abs(ball.y - (p2.y - 68)) < 85 && Math.random() < cfg.spikeChance) hitPressed = true;
       if (p2.onGround && ball.y > GROUND_Y - 120 && ball.vy > 80 && distX > 55 && distX < 150 && onMySide && Math.random() < cfg.spikeChance * 0.45) hitPressed = true;
     }
-    return { left: p2.x > targetX + 14, right: p2.x < targetX - 14, jump, hit: hitPressed, hitPressed, aiSpeed: cfg.speed };
+    let aiUp = false, aiDown = false, aiLeft = p2.x > targetX + 14, aiRight = p2.x < targetX - 14;
+    if (hitPressed) {
+      const r = Math.random();
+      if (r < 0.32) { aiLeft = true; aiRight = false; aiDown = true; }        // Diagonal rocket
+      else if (r < 0.56) { aiLeft = true; aiRight = false; aiUp = true; }    // Fast deep topspin
+      else if (r < 0.74) { aiLeft = false; aiRight = false; aiUp = true; }   // Sneaky lob
+      else if (r < 0.88) { aiLeft = true; aiRight = false; }                 // Flat drive
+    }
+    return { left: aiLeft, right: aiRight, up: aiUp, down: aiDown, jump, hit: hitPressed, hitPressed, aiSpeed: cfg.speed };
   }
   function updatePlayer(p, inp, dt) {
     const baseSpeed = 350 * (inp.aiSpeed || 1);
@@ -693,12 +705,50 @@
       ball.x = cx + nx * (minDist + 1); ball.y = cy + ny * (minDist + 1);
       if (p.hitCooldown > 0) return; p.hitCooldown = 0.08;
       if ((p.spikeTimer > 0) || (!p.onGround && inp.hit)) {
+        // Classic Pikachu Volleyball 8-direction power spike!
         const aimX = p.id === 'p1' ? 1 : -1;
-        let dirY = inp.jump ? -0.25 : (p.y < GROUND_Y - 120 ? 0.52 : -0.35);
-        ball.vx = aimX * ((inp.left && p.id === 'p2') || (inp.right && p.id === 'p1') ? 690 : 600);
-        ball.vy = dirY * 600 - 120; ball.power = 1; ball.vAngle = aimX * 22;
-        hitStop = 0.045; shake = 9; emitSfx('spike');
-        spawnParticles(ball.x, ball.y, '#ff9f1c', 16, 300); spawnParticles(ball.x, ball.y, '#fff3b0', 10, 220);
+        const forward = p.id === 'p1' ? !!inp.right : !!inp.left;
+        const back = p.id === 'p1' ? !!inp.left : !!inp.right;
+        const up = !!inp.up;
+        const down = !!inp.down;
+
+        let vx = 590, vy = -110, pwr = 1, pCol = '#ff6b00', label = '';
+        if (forward && down) {
+          // 1. 前+下：斜向火箭暴扣（貼網急墜必殺！）
+          vx = 720; vy = 420; pwr = 1; pCol = '#ff3b30'; label = '火箭暴扣！';
+        } else if (down) {
+          // 2. 下：短網急墜殺球
+          vx = 360; vy = 520; pwr = 1; pCol = '#ff3b30'; label = '急墜殺球！';
+        } else if (forward && up) {
+          // 3. 前+上：強勁上旋平長球
+          vx = 710; vy = -270; pwr = 2; pCol = '#facc15'; label = '閃電長球！';
+        } else if (forward) {
+          // 4. 前：超快直線暴扣
+          vx = 740; vy = -40; pwr = 2; pCol = '#facc15'; label = '直線暴扣！';
+        } else if (back && up) {
+          // 5. 後+上：超高遠角吊球
+          vx = 250; vy = -520; pwr = 3; pCol = '#38bdf8'; label = '遠角高吊！';
+        } else if (up) {
+          // 6. 上：輕巧擦網高吊球 (Lob)
+          vx = 340; vy = -480; pwr = 3; pCol = '#38bdf8'; label = '高吊球！';
+        } else if (back) {
+          // 7. 後：慢速安全高球
+          vx = 230; vy = -380; pwr = 0; pCol = '#ffffff';
+        } else {
+          // 8. 無方向鍵：標準平飛殺球
+          vx = 590; vy = -70; pwr = 1; pCol = '#ff8c42';
+        }
+
+        ball.vx = aimX * vx;
+        ball.vy = vy;
+        ball.power = pwr;
+        ball.vAngle = aimX * (pwr === 1 ? 26 : (pwr === 2 ? 22 : 12));
+        hitStop = pwr > 0 ? 0.045 : 0.02;
+        shake = pwr === 1 ? 10 : (pwr === 2 ? 7 : 3);
+        emitSfx('spike');
+        spawnParticles(ball.x, ball.y, pCol, pwr > 0 ? 15 : 8, pwr > 0 ? 290 : 160);
+        if (pwr > 0) spawnParticles(ball.x, ball.y, '#fff7cc', 8, 200);
+        if (label && state === 'play') { bannerText = label; bannerTimer = 0.65; }
       } else {
         const speed = p.diving ? 470 : 410;
         ball.vx = Math.max(-560, Math.min(560, nx * speed + p.vx * 0.42));
@@ -827,15 +877,18 @@
   function drawBall() {
     for (let i = 0; i < ballTrail.length; i++) {
       const tr = ballTrail[i], frac = (i + 1) / ballTrail.length;
-      ctx.save(); ctx.globalAlpha = frac * (tr.power ? 0.55 : 0.2);
-      ctx.fillStyle = tr.power ? '#ff6b00' : '#ffffff';
-      ctx.beginPath(); ctx.arc(tr.x, tr.y, ball.r * frac * (tr.power ? 1.05 : 0.72), 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      const tCol = tr.power === 1 ? '#ff4500' : (tr.power === 2 ? '#facc15' : (tr.power === 3 ? '#38bdf8' : '#ffffff'));
+      ctx.save(); ctx.globalAlpha = frac * (tr.power > 0 ? 0.58 : 0.2);
+      ctx.fillStyle = tCol;
+      ctx.beginPath(); ctx.arc(tr.x, tr.y, ball.r * frac * (tr.power > 0 ? 1.06 : 0.72), 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
     ctx.save(); ctx.translate(ball.x, ball.y); ctx.rotate(ball.angle);
-    if (ball.power) {
-      const g = ctx.createRadialGradient(0, 0, ball.r * 0.5, 0, 0, ball.r * 1.55);
-      g.addColorStop(0, 'rgba(255,140,0,0.75)'); g.addColorStop(1, 'rgba(255,80,0,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, ball.r * 1.55, 0, Math.PI * 2); ctx.fill();
+    if (ball.power > 0) {
+      const g = ctx.createRadialGradient(0, 0, ball.r * 0.45, 0, 0, ball.r * 1.6);
+      if (ball.power === 1) { g.addColorStop(0, 'rgba(255,90,0,0.82)'); g.addColorStop(1, 'rgba(255,40,0,0)'); }
+      else if (ball.power === 2) { g.addColorStop(0, 'rgba(250,204,21,0.82)'); g.addColorStop(1, 'rgba(250,204,21,0)'); }
+      else { g.addColorStop(0, 'rgba(56,189,248,0.8)'); g.addColorStop(1, 'rgba(56,189,248,0)'); }
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, ball.r * 1.6, 0, Math.PI * 2); ctx.fill();
     }
     ctx.beginPath(); ctx.arc(0, 0, ball.r, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#fffdf7'; ctx.fillRect(-ball.r, -ball.r, ball.r * 2, ball.r * 2);
@@ -896,7 +949,7 @@
       if (mode === 'online_guest') {
         if (conn && conn.open && now - lastNetSend > 24) {
           const gi = readP1Input();
-          conn.send({ t: 'in', l: gi.left ? 1 : 0, r: gi.right ? 1 : 0, j: gi.jump ? 1 : 0, h: gi.hit ? 1 : 0 });
+          conn.send({ t: 'in', l: gi.left ? 1 : 0, r: gi.right ? 1 : 0, u: gi.up ? 1 : 0, d: gi.down ? 1 : 0, j: gi.jump ? 1 : 0, h: gi.hit ? 1 : 0 });
           lastNetSend = now;
         }
       } else if (hitStop > 0) hitStop -= dt;
