@@ -118,18 +118,41 @@
     padding: 4px 14px; border-radius: 999px; backdrop-filter: blur(4px); pointer-events: none;
   }
   .touch-pad {
-    position: fixed; bottom: 16px; left: 16px; right: 16px; z-index: 18;
-    display: none; justify-content: space-between; gap: 10px; pointer-events: none;
+    position: fixed; bottom: 14px; left: 16px; right: 18px; z-index: 18;
+    display: none; justify-content: space-between; align-items: flex-end; pointer-events: none;
   }
-  .touch-group { display: flex; gap: 10px; pointer-events: auto; }
-  .touch-btn {
-    width: 62px; height: 54px; border-radius: 14px;
-    background: rgba(255,255,255,0.82); color: #1b4965;
+  .dpad {
+    display: grid;
+    grid-template-columns: 50px 50px 50px;
+    grid-template-rows: 46px 46px 46px;
+    gap: 2px;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .dpad .touch-btn {
+    width: 50px; height: 46px; border-radius: 13px;
+    background: rgba(255,255,255,0.78); color: #1b4965;
     font-size: 18px; font-weight: 900; border: 2px solid rgba(27,73,101,0.18);
-    box-shadow: 0 4px 10px rgba(0,0,0,0.18);
+    box-shadow: 0 3px 9px rgba(0,0,0,0.18);
     display: flex; align-items: center; justify-content: center; touch-action: none;
   }
-  .touch-btn.action { width: 72px; background: rgba(255,140,66,0.92); color: #fff; }
+  .dpad-center {
+    width: 50px; height: 46px; border-radius: 13px;
+    background: rgba(255,255,255,0.28); border: 1.5px dashed rgba(255,255,255,0.45);
+  }
+  .dpad .touch-btn.pressed, .touch-spike-btn.pressed {
+    transform: scale(0.93);
+    background: rgba(250,204,21,0.92); color: #0f172a;
+  }
+  .touch-spike-btn {
+    width: 92px; height: 92px; border-radius: 50%;
+    background: rgba(255,140,66,0.9); color: #fff;
+    font-size: 20px; font-weight: 900; border: 3px solid rgba(255,255,255,0.78);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.28);
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: auto; touch-action: none;
+    margin-bottom: 14px;
+  }
   @media (pointer: coarse), (max-width: 720px) {
     .touch-pad { display: flex; } .hint { display: none; }
     .home-card { margin-top: 22px; padding: 12px 12px; }
@@ -265,15 +288,18 @@
   </div>
 
   <div class="touch-pad">
-    <div class="touch-group">
-      <div class="touch-btn" data-key="p1Left">◀</div>
-      <div class="touch-btn" data-key="p1Right">▶</div>
-    </div>
-    <div class="touch-group">
-      <div class="touch-btn" data-key="p1Down" style="width:52px;font-size:15px;">▼</div>
+    <div class="dpad" id="dpad">
+      <div></div>
       <div class="touch-btn" data-key="p1Jump">▲</div>
-      <div class="touch-btn action" data-key="p1Hit">殺球</div>
+      <div></div>
+      <div class="touch-btn" data-key="p1Left">◀</div>
+      <div class="dpad-center"></div>
+      <div class="touch-btn" data-key="p1Right">▶</div>
+      <div></div>
+      <div class="touch-btn" data-key="p1Down">▼</div>
+      <div></div>
     </div>
+    <div class="touch-spike-btn" data-key="p1Hit">殺球</div>
   </div>
 </div>
 
@@ -431,10 +457,40 @@
     if ((e.code === 'KeyP' || e.code === 'Escape') && (state === 'play' || state === 'point')) togglePause();
   }, { passive: false });
   window.addEventListener('keyup', e => { keys[e.code] = false; });
-  document.querySelectorAll('.touch-btn').forEach(btn => {
-    const k = btn.dataset.key;
-    const on = (e) => { e.preventDefault(); ensureAudio(); touch[k] = true; };
-    const off = (e) => { e.preventDefault(); touch[k] = false; };
+  // Thumb-friendly D-pad: supports sliding finger into diagonals (↖ ↗ ↙ ↘)
+  const dpadEl = document.getElementById('dpad');
+  const dpadBtns = dpadEl ? [...dpadEl.querySelectorAll('.touch-btn')] : [];
+  function updateDpadFromTouches(e) {
+    touch.p1Left = false; touch.p1Right = false; touch.p1Jump = false; touch.p1Down = false;
+    const rect = dpadEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+    for (const t of e.touches) {
+      if (t.clientX < rect.left - 36 || t.clientX > rect.right + 36 || t.clientY < rect.top - 36 || t.clientY > rect.bottom + 36) continue;
+      const dx = t.clientX - cx, dy = t.clientY - cy;
+      if (dx < -14) touch.p1Left = true;
+      if (dx > 14) touch.p1Right = true;
+      if (dy < -14) touch.p1Jump = true;
+      if (dy > 14) touch.p1Down = true;
+    }
+    dpadBtns.forEach(b => b.classList.toggle('pressed', !!touch[b.dataset.key]));
+  }
+  if (dpadEl) {
+    const onDpad = (e) => { e.preventDefault(); ensureAudio(); updateDpadFromTouches(e); };
+    dpadEl.addEventListener('touchstart', onDpad, { passive: false });
+    dpadEl.addEventListener('touchmove', onDpad, { passive: false });
+    dpadEl.addEventListener('touchend', onDpad, { passive: false });
+    dpadEl.addEventListener('touchcancel', onDpad, { passive: false });
+    // Mouse fallback for desktop preview
+    dpadBtns.forEach(btn => {
+      const k = btn.dataset.key;
+      btn.addEventListener('mousedown', (e) => { e.preventDefault(); ensureAudio(); touch[k] = true; btn.classList.add('pressed'); });
+      const off = () => { touch[k] = false; btn.classList.remove('pressed'); };
+      btn.addEventListener('mouseup', off); btn.addEventListener('mouseleave', off);
+    });
+  }
+  document.querySelectorAll('.touch-spike-btn').forEach(btn => {
+    const on = (e) => { e.preventDefault(); ensureAudio(); touch.p1Hit = true; btn.classList.add('pressed'); };
+    const off = (e) => { e.preventDefault(); touch.p1Hit = false; btn.classList.remove('pressed'); };
     btn.addEventListener('touchstart', on, { passive: false });
     btn.addEventListener('touchend', off, { passive: false });
     btn.addEventListener('touchcancel', off, { passive: false });
