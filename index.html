@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>福福打排球｜福福 vs. 蜜魯</title>
+<title>福福打排球｜福福 vs. 密魯</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
@@ -350,7 +350,7 @@
   }
 
   const SET_NAMES = { default: '原形', santa: '聖誕套裝', vacation: '渡假套裝', champion: '冠軍套裝' };
-  function charLabel(ch) { return ch === 'fufu' ? '福福' : '蜜魯'; }
+  function charLabel(ch) { return ch === 'fufu' ? '福福' : '密魯'; }
   function hasSet(ch, setKey) { return !!(imgs[ch] && imgs[ch][setKey]); }
 
   // --- Selection State (two panels: 我方 / 對手) ---
@@ -424,7 +424,7 @@
       const s = sel[who];
       if (!hasSet(s.char, s.set)) s.set = 'default';
       const charBtns = ['fufu', 'milu'].map(c =>
-        `<button class="char-btn ${s.char === c ? 'selected' : ''}" data-who="${who}" data-kind="char" data-val="${c}">${c === 'fufu' ? '🐶 福福' : '🫏 蜜魯'}</button>`).join('');
+        `<button class="char-btn ${s.char === c ? 'selected' : ''}" data-who="${who}" data-kind="char" data-val="${c}">${c === 'fufu' ? '🐶 福福' : '🫏 密魯'}</button>`).join('');
       const sideBtns = [['left', '⬅ 左邊'], ['right', '右邊 ➡'], ['random', '🎲 隨機']].map(([v, t]) =>
         `<button class="side-btn ${s.side === v ? 'selected' : ''}" data-who="${who}" data-kind="side" data-val="${v}">${t}</button>`).join('');
       const setBtns = ['default', 'santa', 'vacation', 'champion'].map(k => {
