@@ -153,11 +153,39 @@
     pointer-events: auto; touch-action: none;
     margin-bottom: 14px;
   }
+  .home-card { max-width: 820px; margin: auto; }
+  .panels { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .panel {
+    flex: 1 1 300px; max-width: 390px;
+    background: rgba(255,255,255,0.10); border: 1.5px solid rgba(255,255,255,0.22);
+    border-radius: 18px; padding: 10px 12px; text-align: left;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .panel-title { font-size: 15px; font-weight: 900; color: #fde68a; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .panel-title small { font-size: 11px; color: #cbd5e1; font-weight: 700; }
+  .panel-top { display: flex; gap: 10px; align-items: stretch; }
+  .panel .preview-box { width: 124px; height: 134px; flex-shrink: 0; border-radius: 16px; }
+  .panel .preview-box canvas { width: 116px; height: 116px; }
+  .panel .preview-label { font-size: 11px; padding: 1px 8px; bottom: 4px; }
+  .panel-col { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .mini-row { display: grid; gap: 6px; }
+  .mini-row.c2 { grid-template-columns: repeat(2, 1fr); }
+  .mini-row.c3 { grid-template-columns: repeat(3, 1fr); }
+  .panel .char-btn, .panel .set-btn, .panel .side-btn { padding: 6px 4px; font-size: 12px; border-radius: 11px; gap: 4px; }
+  .side-btn {
+    font-weight: 800; background: rgba(255,255,255,0.16); color: #fff;
+    border: 2px solid rgba(255,255,255,0.22);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .side-btn:hover:not(:disabled) { background: rgba(255,255,255,0.28); }
+  .side-btn.selected { background: #facc15; color: #0f172a; border-color: #fff; box-shadow: 0 3px 10px rgba(250,204,21,0.45); }
+  .panel .set-btn img { width: 24px; height: 24px; }
+  .panel .section-label { margin-bottom: 0; }
+  .name-note { font-size: 12px; color: #cbd5e1; line-height: 1.45; }
+  .touch-pad { display: none; }
   @media (pointer: coarse), (max-width: 720px) {
-    .touch-pad { display: flex; } .hint { display: none; }
-    .home-card { margin-top: 22px; padding: 12px 12px; }
-    .preview-box { width: 146px; height: 152px; }
-    .preview-box canvas { width: 136px; height: 136px; }
+    body.in-game .touch-pad { display: flex; } .hint { display: none; }
+    .home-card { padding: 12px 10px; }
   }
 </style>
 </head>
@@ -202,30 +230,11 @@
     <div id="startOverlay" class="overlay">
       <div class="home-card">
         <h1>🏐 福福打排球！</h1>
-        <div class="dress-grid">
-          <div class="preview-box">
-            <canvas id="previewCanvas" width="180" height="180"></canvas>
-            <div id="previewLabel" class="preview-label">福福・原形</div>
-          </div>
-          <div class="dress-controls">
-            <div>
-              <div class="section-label">1. 選擇角色</div>
-              <div class="choice-grid">
-                <button class="char-btn selected" data-char="fufu">🐶 福福</button>
-                <button class="char-btn" data-char="milu">🫏 蜜魯</button>
-              </div>
-            </div>
-            <div>
-              <div class="section-label">2. 選擇造型（真正穿在身上）</div>
-              <div class="choice-grid">
-                <button class="set-btn selected" data-set="default"><img id="thumbDefault" />原形</button>
-                <button class="set-btn" data-set="santa"><img id="thumbSanta" />🎄 聖誕</button>
-                <button class="set-btn" data-set="vacation"><img id="thumbVacation" />🏖️ 渡假</button>
-                <button class="set-btn" data-set="champion" id="btnSetChampion"><img id="thumbChampion" />👑 冠軍</button>
-              </div>
-            </div>
-          </div>
+        <div class="panels">
+          <div class="panel" id="panel-me"></div>
+          <div class="panel" id="panel-opp"></div>
         </div>
+        <div class="name-note">🎲 兩邊選到同一邊時會隨機抽籤；單人模式電腦自動拿剩下那一邊；網路對戰使用「我方」設定，朋友加入後由房主端抽籤配對。兩邊可以選同一隻角色、同一套造型，場上會顯示 1P / 2P / 電腦 標籤區分。</div>
         <div class="btn-row">
           <button id="btnStart1P" class="primary">開始遊戲（單人對戰）</button>
           <button id="btnStart2P" style="background:#ffffff;color:#1b4965;">雙人同機對戰</button>
@@ -313,8 +322,6 @@
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
-  const previewCanvas = document.getElementById('previewCanvas');
-  const pCtx = previewCanvas.getContext('2d');
 
   // --- Full-Viewport Scaling ---
   let viewW = window.innerWidth, viewH = window.innerHeight;
@@ -346,48 +353,106 @@
   function charLabel(ch) { return ch === 'fufu' ? '福福' : '蜜魯'; }
   function hasSet(ch, setKey) { return !!(imgs[ch] && imgs[ch][setKey]); }
 
-  // --- Character & Outfit State ---
-  let myChar = 'fufu', mySet = 'default';
-  const p1Look = { char: 'fufu', set: 'default' };
-  const p2Look = { char: 'milu', set: 'default' };
+  // --- Selection State (two panels: 我方 / 對手) ---
+  const sel = {
+    me:  { char: 'fufu', set: 'default', side: 'left' },
+    opp: { char: 'milu', set: 'default', side: 'right' },
+  };
+  const p1Look = { char: 'fufu', set: 'default' };   // p1 = LEFT court
+  const p2Look = { char: 'milu', set: 'default' };   // p2 = RIGHT court
+  const tags = { p1: '你', p2: '電腦' };
+  const ctrl = { p1: 'human1', p2: 'cpu' };           // human1 | human2 | cpu | remote
+  let drawNote = '';
+  let onlineAssign = null;
 
-  function syncLocalLooks() {
-    p1Look.char = myChar; p1Look.set = hasSet(myChar, mySet) ? mySet : 'default';
-    p2Look.char = myChar === 'fufu' ? 'milu' : 'fufu';
-    p2Look.set = 'default';
+  const other = s => (s === 'left' ? 'right' : 'left');
+  const coin = () => (Math.random() < 0.5 ? 'left' : 'right');
+  const sideText = s => (s === 'left' ? '左' : '右');
+  function safeLook(o) { return { char: o.char, set: hasSet(o.char, o.set) ? o.set : 'default' }; }
+  function sideName(side) {
+    const look = side === 'p1' ? p1Look : p2Look;
+    return `${charLabel(look.char)}（${tags[side]}）`;
   }
 
-  function refreshDressUI() {
-    if (!hasSet(myChar, mySet)) mySet = 'default';
-    document.querySelectorAll('.char-btn').forEach(b => b.classList.toggle('selected', b.dataset.char === myChar));
-    const btnChamp = document.getElementById('btnSetChampion');
-    const champAvail = hasSet(myChar, 'champion');
-    btnChamp.disabled = !champAvail;
-    document.getElementById('thumbDefault').src = OUTFIT_DATA[myChar].default.idle;
-    document.getElementById('thumbSanta').src = OUTFIT_DATA[myChar].santa.idle;
-    document.getElementById('thumbVacation').src = OUTFIT_DATA[myChar].vacation.idle;
-    const tChamp = document.getElementById('thumbChampion');
-    if (champAvail) {
-      tChamp.style.display = 'inline-block';
-      tChamp.src = OUTFIT_DATA[myChar].champion.idle;
-      btnChamp.lastChild.textContent = '👑 冠軍';
-    } else {
-      tChamp.style.display = 'none';
-      btnChamp.lastChild.textContent = '👑 待補齊';
+  // Resolve two side preferences ('left' | 'right' | 'random'). Same specific side => random draw.
+  function resolveSides(prefA, prefB) {
+    if (prefA === 'random' && prefB === 'random') { const a = coin(); return { a, b: other(a), drew: true }; }
+    if (prefA === 'random') return { a: other(prefB), b: prefB, drew: true };
+    if (prefB === 'random') return { a: prefA, b: other(prefA), drew: true };
+    if (prefA === prefB) {
+      const aWins = Math.random() < 0.5;
+      return { a: aWins ? prefA : other(prefA), b: aWins ? other(prefA) : prefA, drew: true };
     }
-    document.querySelectorAll('.set-btn').forEach(b => b.classList.toggle('selected', b.dataset.set === mySet));
-    document.getElementById('previewLabel').textContent = `${charLabel(myChar)}・${SET_NAMES[mySet]}`;
-    syncLocalLooks();
+    return { a: prefA, b: prefB, drew: false };
   }
 
-  document.querySelectorAll('.char-btn').forEach(btn => {
-    btn.onclick = () => { ensureAudio(); myChar = btn.dataset.char; refreshDressUI(); };
-  });
-  document.querySelectorAll('.set-btn').forEach(btn => {
-    btn.onclick = () => {
-      if (btn.disabled) return;
-      ensureAudio(); mySet = btn.dataset.set; refreshDressUI();
-    };
+  function prepareMatch(m) {
+    const meLook = safeLook(sel.me), oppLook = safeLook(sel.opp);
+    let meSide, drew = false, meTag, oppTag, ctrlMe, ctrlOpp;
+    if (m === '1p') {
+      if (sel.me.side === 'random') { meSide = coin(); drew = true; } else meSide = sel.me.side;
+      meTag = '你'; oppTag = '電腦'; ctrlMe = 'human1'; ctrlOpp = 'cpu';
+    } else {
+      const r = resolveSides(sel.me.side, sel.opp.side);
+      meSide = r.a; drew = r.drew;
+      meTag = '1P'; oppTag = '2P'; ctrlMe = 'human1'; ctrlOpp = 'human2';
+    }
+    return { meSide, meLook, oppLook, meTag, oppTag, ctrlMe, ctrlOpp, drew };
+  }
+  function prepareOnline(guestLook, guestPref) {
+    const r = resolveSides(sel.me.side, guestPref);
+    return { meSide: r.a, meLook: safeLook(sel.me), oppLook: safeLook(guestLook), meTag: '房主', oppTag: '訪客', ctrlMe: 'human1', ctrlOpp: 'remote', drew: r.drew };
+  }
+  function applyAssignment(a) {
+    const meLeft = a.meSide === 'left';
+    Object.assign(p1Look, meLeft ? a.meLook : a.oppLook);
+    Object.assign(p2Look, meLeft ? a.oppLook : a.meLook);
+    tags.p1 = meLeft ? a.meTag : a.oppTag; tags.p2 = meLeft ? a.oppTag : a.meTag;
+    ctrl.p1 = meLeft ? a.ctrlMe : a.ctrlOpp; ctrl.p2 = meLeft ? a.ctrlOpp : a.ctrlMe;
+    drawNote = a.drew ? `🎲 抽籤結果：${a.meTag}在${sideText(a.meSide)}邊` : '';
+  }
+
+  const PANEL_META = {
+    me:  { title: '我方', sub: '1P・鍵盤 WASD／觸控' },
+    opp: { title: '對手', sub: '電腦／雙人同機的 2P' },
+  };
+  const SET_BTN_LABELS = { default: '原形', santa: '🎄 聖誕', vacation: '🏖️ 渡假', champion: '👑 冠軍' };
+  function renderPanels() {
+    ['me', 'opp'].forEach(who => {
+      const root = document.getElementById('panel-' + who);
+      if (!root) return;
+      const s = sel[who];
+      if (!hasSet(s.char, s.set)) s.set = 'default';
+      const charBtns = ['fufu', 'milu'].map(c =>
+        `<button class="char-btn ${s.char === c ? 'selected' : ''}" data-who="${who}" data-kind="char" data-val="${c}">${c === 'fufu' ? '🐶 福福' : '🫏 蜜魯'}</button>`).join('');
+      const sideBtns = [['left', '⬅ 左邊'], ['right', '右邊 ➡'], ['random', '🎲 隨機']].map(([v, t]) =>
+        `<button class="side-btn ${s.side === v ? 'selected' : ''}" data-who="${who}" data-kind="side" data-val="${v}">${t}</button>`).join('');
+      const setBtns = ['default', 'santa', 'vacation', 'champion'].map(k => {
+        const ok = hasSet(s.char, k);
+        const img = ok ? `<img src="${OUTFIT_DATA[s.char][k].idle}" />` : '';
+        const label = ok ? SET_BTN_LABELS[k] : '👑 待補齊';
+        return `<button class="set-btn ${s.set === k ? 'selected' : ''}" ${ok ? '' : 'disabled'} data-who="${who}" data-kind="set" data-val="${k}">${img}${label}</button>`;
+      }).join('');
+      root.innerHTML =
+        `<div class="panel-title"><span>${PANEL_META[who].title}</span><small>${PANEL_META[who].sub}</small></div>` +
+        `<div class="panel-top">` +
+          `<div class="preview-box"><canvas id="prev-${who}" width="140" height="140"></canvas><div class="preview-label">${charLabel(s.char)}・${SET_NAMES[s.set]}</div></div>` +
+          `<div class="panel-col"><div class="section-label">角色</div><div class="mini-row c2">${charBtns}</div>` +
+          `<div class="section-label">選邊</div><div class="mini-row c3">${sideBtns}</div></div>` +
+        `</div>` +
+        `<div class="section-label">造型（真正穿在身上）</div><div class="mini-row c2">${setBtns}</div>`;
+    });
+  }
+  function refreshPanels() { renderPanels(); }
+
+  document.getElementById('startOverlay').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b || b.disabled) return;
+    ensureAudio();
+    const who = b.dataset.who, kind = b.dataset.kind, val = b.dataset.val;
+    sel[who][kind] = val;
+    if (kind === 'char' && !hasSet(val, sel[who].set)) sel[who].set = 'default';
+    renderPanels();
   });
 
   function drawPlush(targetCtx, look, pose, x, y, facing, drawH, squash, diveRot) {
@@ -439,7 +504,7 @@
   let clouds = [{ x: 110, y: 74, s: 1.0, v: 12 }, { x: 420, y: 58, s: 1.25, v: 9 }, { x: 740, y: 92, s: 0.9, v: 15 }];
   let particles = [], ballTrail = [], bannerText = '', bannerTimer = 0;
   const scores = { p1: 0, p2: 0 };
-  const makePlayer = (id, x, facing, minX, maxX) => ({ id, x, y: GROUND_Y, vx: 0, vy: 0, r: 40, facing, minX, maxX, onGround: true, diving: false, diveTimer: 0, spikeTimer: 0, runPhase: 0, squash: 1, hitCooldown: 0 });
+  const makePlayer = (id, x, facing, minX, maxX) => ({ id, x, y: GROUND_Y, vx: 0, vy: 0, r: 40, facing, minX, maxX, onGround: true, diving: false, diveTimer: 0, spikeTimer: 0, runPhase: 0, squash: 1, hitCooldown: 0, prevUp: false, upFresh: false, spikeDir: null });
   const p1 = makePlayer('p1', 180, 1, 52, NET_X - NET_W / 2 - 44);
   const p2 = makePlayer('p2', W - 180, -1, NET_X + NET_W / 2 + 44, W - 52);
   const ball = { x: 180, y: 170, vx: 0, vy: 0, r: 28, angle: 0, vAngle: 0, power: 0 };
@@ -528,7 +593,7 @@
     prevRemoteHit = false; netRoomInfo.style.display = 'none';
   }
   function goHome() {
-    cleanupNet(); paused = false; state = 'title'; refreshDressUI();
+    cleanupNet(); paused = false; state = 'title'; refreshPanels(); document.body.classList.remove('in-game');
     scores.p1 = 0; scores.p2 = 0;
     topbar.classList.add('collapsed'); btnMenuToggle.textContent = '☰ 選單';
     pauseOverlay.classList.add('hidden'); winOverlay.classList.add('hidden'); netOverlay.classList.add('hidden');
@@ -553,8 +618,15 @@
     netOverlay.classList.remove('hidden'); netStatus.textContent = ''; if (!netRole) netRoomInfo.style.display = 'none';
   }
 
+  function startOnlineHost(guestLook, guestPref) {
+    onlineAssign = prepareOnline(guestLook, guestPref);
+    applyAssignment(onlineAssign);
+    if (conn && conn.open) conn.send({ t: 'assign', l1: { ...p1Look }, l2: { ...p2Look }, tg: { ...tags }, hostSide: onlineAssign.meSide, note: drawNote });
+    netOverlay.classList.add('hidden');
+    startGame('online_host');
+  }
   function setupHostConn(c) {
-    conn = c; netStatus.textContent = '✅ 對手已連線！即將開始比賽...';
+    conn = c; netStatus.textContent = '✅ 對手已連線！正在配對選邊...';
     conn.on('data', data => {
       if (!data) return;
       if (data.t === 'in') {
@@ -562,15 +634,13 @@
         remoteInput.left = !!data.l; remoteInput.right = !!data.r;
         remoteInput.up = !!data.u; remoteInput.down = !!data.d;
         remoteInput.jump = !!data.j;
-        remoteInput.hitPressed = hit && !prevRemoteHit; remoteInput.hit = hit; prevRemoteHit = hit;
-      } else if (data.t === 'look' && data.lk) { Object.assign(p2Look, data.lk); }
-      else if (data.t === 'restart') startGame('online_host');
+        remoteInput.hitPressed = remoteInput.hitPressed || (hit && !prevRemoteHit);
+        remoteInput.hit = hit; prevRemoteHit = hit;
+      } else if (data.t === 'join' && data.lk) {
+        startOnlineHost(data.lk, data.side || 'random');
+      } else if (data.t === 'restart') startGame('online_host');
     });
     conn.on('close', () => { bannerText = '對手已離線'; bannerTimer = 2.5; netRole = null; conn = null; });
-    conn.on('open', () => {
-      syncLocalLooks(); conn.send({ t: 'look', lk: { ...p1Look } });
-      netOverlay.classList.add('hidden'); startGame('online_host');
-    });
   }
   function createRoom() {
     ensureAudio(); if (typeof Peer === 'undefined') { netStatus.textContent = '❌ 無法載入連線模組'; return; }
@@ -592,17 +662,26 @@
       const timer = setTimeout(() => { if (!c.open) netStatus.textContent = '❌ 找不到房號或連線逾時'; }, 8000);
       c.on('open', () => {
         clearTimeout(timer);
-        c.send({ t: 'look', lk: { char: myChar, set: mySet } });
-        netOverlay.classList.add('hidden'); setModeUI('online_guest');
-        startOverlay.classList.add('hidden'); winOverlay.classList.add('hidden'); pauseOverlay.classList.add('hidden');
-        state = 'play';
+        netStatus.textContent = '✅ 已連線，等待房主配對選邊...';
+        c.send({ t: 'join', lk: safeLook(sel.me), side: sel.me.side });
       });
       c.on('data', data => {
         if (!data) return;
-        if (data.t === 'look' && data.lk) { Object.assign(p1Look, data.lk); return; }
+        if (data.t === 'assign') {
+          Object.assign(p1Look, data.l1); Object.assign(p2Look, data.l2); Object.assign(tags, data.tg);
+          drawNote = data.note || '';
+          scores.p1 = 0; scores.p2 = 0; particles = [];
+          netOverlay.classList.add('hidden'); setModeUI('online_guest');
+          startOverlay.classList.add('hidden'); winOverlay.classList.add('hidden'); pauseOverlay.classList.add('hidden');
+          document.body.classList.add('in-game');
+          bannerText = drawNote || '比賽開始！'; bannerTimer = drawNote ? 1.8 : 1.0;
+          state = 'play';
+          return;
+        }
         if (data.t !== 'st') return;
         if (data.l1) Object.assign(p1Look, data.l1);
         if (data.l2) Object.assign(p2Look, data.l2);
+        if (data.tg) Object.assign(tags, data.tg);
         p1.x = data.p1[0]; p1.y = data.p1[1]; p1.vx = data.p1[2]; p1.onGround = !!data.p1[3]; p1.diving = !!data.p1[4]; p1.spikeTimer = data.p1[5]; p1.squash = data.p1[6];
         p2.x = data.p2[0]; p2.y = data.p2[1]; p2.vx = data.p2[2]; p2.onGround = !!data.p2[3]; p2.diving = !!data.p2[4]; p2.spikeTimer = data.p2[5]; p2.squash = data.p2[6];
         ball.x = data.b[0]; ball.y = data.b[1]; ball.angle = data.b[2]; ball.power = data.b[3];
@@ -613,7 +692,7 @@
         if (Array.isArray(data.fx)) data.fx.forEach(n => { if (sfx[n]) sfx[n](); });
         if (data.st === 'win' && state !== 'win') {
           state = 'win'; const w = scores.p1 >= WIN_SCORE ? 'p1' : 'p2';
-          document.getElementById('winTitle').textContent = `🎉 ${charLabel(w === 'p1' ? p1Look.char : p2Look.char)}獲勝！`;
+          document.getElementById('winTitle').textContent = `🎉 ${sideName(w)}獲勝！`;
           document.getElementById('winSub').textContent = `最終比分  ${scores.p1} : ${scores.p2}`;
           winOverlay.classList.remove('hidden');
         } else if (data.st !== 'win' && state === 'win') { winOverlay.classList.add('hidden'); state = data.st; }
@@ -638,10 +717,10 @@
   });
   btnModeOnline.onclick = () => { ensureAudio(); openNetOverlay(); };
   document.getElementById('btnStartOnline').onclick = () => { ensureAudio(); openNetOverlay(); };
-  btnMode1P.onclick = () => { ensureAudio(); cleanupNet(); syncLocalLooks(); startGame('1p'); };
-  btnMode2P.onclick = () => { ensureAudio(); cleanupNet(); syncLocalLooks(); startGame('2p'); };
-  document.getElementById('btnStart1P').onclick = () => { ensureAudio(); cleanupNet(); syncLocalLooks(); startGame('1p'); };
-  document.getElementById('btnStart2P').onclick = () => { ensureAudio(); cleanupNet(); syncLocalLooks(); startGame('2p'); };
+  btnMode1P.onclick = () => { ensureAudio(); cleanupNet(); startGame('1p'); };
+  btnMode2P.onclick = () => { ensureAudio(); cleanupNet(); startGame('2p'); };
+  document.getElementById('btnStart1P').onclick = () => { ensureAudio(); cleanupNet(); startGame('1p'); };
+  document.getElementById('btnStart2P').onclick = () => { ensureAudio(); cleanupNet(); startGame('2p'); };
   selDiff.onchange = () => { difficulty = selDiff.value; };
   selBg.onchange = () => { bgTheme = selBg.value; };
   btnPause.onclick = () => { ensureAudio(); togglePause(); };
@@ -663,17 +742,22 @@
   }
 
   function resetRound(side) {
-    p1.x = 180; p1.y = GROUND_Y; p1.vx = 0; p1.vy = 0; p1.onGround = true; p1.diving = false; p1.spikeTimer = 0; p1.squash = 1;
-    p2.x = W - 180; p2.y = GROUND_Y; p2.vx = 0; p2.vy = 0; p2.onGround = true; p2.diving = false; p2.spikeTimer = 0; p2.squash = 1;
+    p1.x = 180; p1.y = GROUND_Y; p1.vx = 0; p1.vy = 0; p1.onGround = true; p1.diving = false; p1.spikeTimer = 0; p1.spikeDir = null; p1.upFresh = false; p1.squash = 1;
+    p2.x = W - 180; p2.y = GROUND_Y; p2.vx = 0; p2.vy = 0; p2.onGround = true; p2.diving = false; p2.spikeTimer = 0; p2.spikeDir = null; p2.upFresh = false; p2.squash = 1;
     ball.x = side === 'p1' ? 180 : W - 180; ball.y = 140; ball.vx = 0; ball.vy = 0; ball.vAngle = 0; ball.power = 0;
     ballTrail = []; state = 'play';
   }
   function startGame(m) {
     topbar.classList.add('collapsed'); btnMenuToggle.textContent = '☰ 選單';
-    setModeUI(m); if (m !== 'online_host' && m !== 'online_guest') syncLocalLooks();
+    setModeUI(m);
+    if (m === 'online_host' && onlineAssign) applyAssignment(onlineAssign);
+    else if (m === '1p' || m === '2p') applyAssignment(prepareMatch(m));
     scores.p1 = 0; scores.p2 = 0; paused = false; particles = [];
     startOverlay.classList.add('hidden'); pauseOverlay.classList.add('hidden'); winOverlay.classList.add('hidden');
-    btnPause.textContent = '⏸ 暫停'; bannerText = '比賽開始！'; bannerTimer = 1.0; resetRound('p1');
+    document.body.classList.add('in-game');
+    btnPause.textContent = '⏸ 暫停';
+    bannerText = drawNote || '比賽開始！'; bannerTimer = drawNote ? 1.8 : 1.0;
+    resetRound('p1');
   }
   function spawnParticles(x, y, color, count = 10, speed = 220) {
     for (let i = 0; i < count; i++) {
@@ -681,59 +765,86 @@
       particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 0.35 + Math.random() * 0.3, maxLife: 0.65, r: 3 + Math.random() * 5, color });
     }
   }
-  function readP1Input() {
+  // Direction used for a power spike. Left wins if both Left+Right are held.
+  // A lone "Up" only counts when it is a fresh tap in the air (so the jump key does not cause an accidental sky-spike);
+  // Up held together with Left/Right always counts (diagonal 45 degree spikes).
+  function spikeDirFrom(p, inp) {
+    const hx = inp.left ? -1 : (inp.right ? 1 : 0);
+    const upOk = !!inp.up && (hx !== 0 || p.upFresh);
+    const vy = inp.down ? 1 : (upOk ? -1 : 0);
+    return { hx, vy };
+  }
+  function readHuman1() {
     const left = !!(keys['KeyA'] || (mode !== '2p' && keys['ArrowLeft']) || touch.p1Left);
     const right = !!(keys['KeyD'] || (mode !== '2p' && keys['ArrowRight']) || touch.p1Right);
     const up = !!(keys['KeyW'] || (mode !== '2p' && keys['ArrowUp']) || touch.p1Jump);
     const down = !!(keys['KeyS'] || (mode !== '2p' && keys['ArrowDown']) || touch.p1Down);
-    const jump = up;
     const hit = !!(keys['Space'] || keys['KeyF'] || (mode !== '2p' && (keys['Enter'] || keys['KeyZ'])) || touch.p1Hit);
     const hitPressed = hit && !prevP1Hit; prevP1Hit = hit;
-    return { left, right, up, down, jump, hit, hitPressed };
+    return { left, right, up, down, jump: up, hit, hitPressed };
   }
-  function readP2Input() {
-    if (mode === 'online_host') { const inp = { ...remoteInput }; remoteInput.hitPressed = false; return inp; }
-    if (mode === '2p') {
-      const left = !!keys['ArrowLeft'], right = !!keys['ArrowRight'], up = !!keys['ArrowUp'], down = !!keys['ArrowDown'];
-      const hit = !!(keys['Enter'] || keys['Slash'] || keys['ShiftRight']);
-      const hitPressed = hit && !prevP2Hit; prevP2Hit = hit;
-      return { left, right, up, down, jump: up, hit, hitPressed };
-    }
+  function readHuman2() {
+    const left = !!keys['ArrowLeft'], right = !!keys['ArrowRight'], up = !!keys['ArrowUp'], down = !!keys['ArrowDown'];
+    const hit = !!(keys['Enter'] || keys['Slash'] || keys['ShiftRight']);
+    const hitPressed = hit && !prevP2Hit; prevP2Hit = hit;
+    return { left, right, up, down, jump: up, hit, hitPressed };
+  }
+  function readCPU(self, foe) {
     const cfg = {
       easy: { speed: 0.72, reactX: 0.55, spikeChance: 0.18, err: 56 },
       normal: { speed: 0.92, reactX: 0.35, spikeChance: 0.52, err: 26 },
       hard: { speed: 1.04, reactX: 0.12, spikeChance: 0.85, err: 8 },
     }[difficulty];
-    let targetX = W * 0.75, jump = false, hitPressed = false;
-    const onMySide = ball.x > NET_X - 18, comingToMe = ball.vx > 0;
-    if (onMySide || (comingToMe && ball.x > W * cfg.reactX)) {
+    const leftSide = self.id === 'p1';
+    const toward = leftSide ? 1 : -1;
+    let targetX = leftSide ? W * 0.25 : W * 0.75, jump = false, hitPressed = false;
+    const onMySide = leftSide ? ball.x < NET_X + 18 : ball.x > NET_X - 18;
+    const comingToMe = leftSide ? ball.vx < 0 : ball.vx > 0;
+    const reactOK = leftSide ? ball.x < W * (1 - cfg.reactX) : ball.x > W * cfg.reactX;
+    if (onMySide || (comingToMe && reactOK)) {
       let px = ball.x, py = ball.y, pvx = ball.vx, pvy = ball.vy;
       for (let i = 0; i < 45; i++) {
-        pvy += 880 * (1/60); px += pvx * (1/60); py += pvy * (1/60);
+        pvy += 880 * (1 / 60); px += pvx * (1 / 60); py += pvy * (1 / 60);
         if (px > W - 28) { px = W - 28; pvx *= -0.9; }
-        if (px < NET_X + 20 && py > NET_TOP) break;
+        if (px < 28) { px = 28; pvx *= -0.9; }
+        if ((leftSide ? px > NET_X - 20 : px < NET_X + 20) && py > NET_TOP) break;
         if (py >= GROUND_Y - 120) break;
       }
-      targetX = Math.max(p2.minX + 8, Math.min(p2.maxX - 8, px + Math.sin(performance.now() * 0.002) * cfg.err));
-      const distX = Math.abs(p2.x - ball.x);
-      if (p2.onGround && distX < 92 && ball.y > 130 && ball.y < 350 && ball.vy > -180) jump = true;
-      if (!p2.onGround && distX < 105 && Math.abs(ball.y - (p2.y - 68)) < 85 && Math.random() < cfg.spikeChance) hitPressed = true;
-      if (p2.onGround && ball.y > GROUND_Y - 120 && ball.vy > 80 && distX > 55 && distX < 150 && onMySide && Math.random() < cfg.spikeChance * 0.45) hitPressed = true;
+      targetX = Math.max(self.minX + 8, Math.min(self.maxX - 8, px + Math.sin(performance.now() * 0.002) * cfg.err));
+      const distX = Math.abs(self.x - ball.x);
+      if (self.onGround && distX < 92 && ball.y > 130 && ball.y < 350 && ball.vy > -180) jump = true;
+      if (!self.onGround && distX < 105 && Math.abs(ball.y - (self.y - 68)) < 85 && Math.random() < cfg.spikeChance) hitPressed = true;
+      if (self.onGround && ball.y > GROUND_Y - 120 && ball.vy > 80 && distX > 55 && distX < 150 && onMySide && Math.random() < cfg.spikeChance * 0.45) hitPressed = true;
     }
-    let aiUp = false, aiDown = false, aiLeft = p2.x > targetX + 14, aiRight = p2.x < targetX - 14;
-    if (hitPressed) {
+    let aiUp = false, aiDown = false, aiLeft = self.x > targetX + 14, aiRight = self.x < targetX - 14, lockDir = false;
+    if (hitPressed && !self.onGround) {
+      // Choose a spike direction once; it is latched at the press frame, so it cannot drift afterwards.
+      lockDir = true;
       const r = Math.random();
-      if (r < 0.32) { aiLeft = true; aiRight = false; aiDown = true; }        // Diagonal rocket
-      else if (r < 0.56) { aiLeft = true; aiRight = false; aiUp = true; }    // Fast deep topspin
-      else if (r < 0.74) { aiLeft = false; aiRight = false; aiUp = true; }   // Sneaky lob
-      else if (r < 0.88) { aiLeft = true; aiRight = false; }                 // Flat drive
+      const faceFoe = () => { aiLeft = toward < 0; aiRight = toward > 0; };
+      if (r < 0.32) { faceFoe(); aiDown = true; }
+      else if (r < 0.56) { faceFoe(); aiUp = true; }
+      else if (r < 0.74) { aiLeft = false; aiRight = false; aiUp = true; }
+      else if (r < 0.88) { faceFoe(); }
+      else { aiLeft = false; aiRight = false; }
     }
-    return { left: aiLeft, right: aiRight, up: aiUp, down: aiDown, jump, hit: hitPressed, hitPressed, aiSpeed: cfg.speed };
+    return { left: aiLeft, right: aiRight, up: aiUp, down: aiDown, jump, hit: hitPressed, hitPressed, aiSpeed: cfg.speed, lockDir };
   }
+  function getInput(side) {
+    const c = ctrl[side];
+    if (c === 'human1') return readHuman1();
+    if (c === 'human2') return readHuman2();
+    if (c === 'remote') { const inp = { ...remoteInput }; remoteInput.hitPressed = false; return inp; }
+    return side === 'p1' ? readCPU(p1, p2) : readCPU(p2, p1);
+  }
+
   function updatePlayer(p, inp, dt) {
     const baseSpeed = 350 * (inp.aiSpeed || 1);
     p.hitCooldown = Math.max(0, p.hitCooldown - dt); p.spikeTimer = Math.max(0, p.spikeTimer - dt);
     p.squash += (1 - p.squash) * Math.min(1, dt * 14);
+    const upNow = !!inp.up;
+    if (p.onGround) p.upFresh = false; else if (upNow && !p.prevUp) p.upFresh = true;
+    p.prevUp = upNow;
     if (p.diving) {
       p.diveTimer -= dt; p.x += p.vx * dt;
       if (Math.random() < 0.45) spawnParticles(p.x - p.facing * 20, GROUND_Y - 8, '#f5e1b5', 1, 80);
@@ -744,70 +855,58 @@
       if (dir !== 0 && p.onGround) p.runPhase += dt * 16; else p.runPhase = 0;
       if (inp.jump && p.onGround) { p.vy = -595; p.onGround = false; p.squash = 1.18; emitSfx('jump'); spawnParticles(p.x, GROUND_Y - 4, '#f7e5be', 5, 90); }
       if (inp.hitPressed) {
-        if (!p.onGround) { p.spikeTimer = 0.36; p.squash = 1.16; }
-        else if (dir !== 0) { p.diving = true; p.diveTimer = 0.26; p.vx = dir * 560; p.squash = 0.78; emitSfx('dive'); spawnParticles(p.x, GROUND_Y - 8, '#f5deb3', 7, 130); }
-        else p.spikeTimer = 0.20;
+        if (!p.onGround) {
+          // Latch the direction at the moment the spike key is pressed.
+          p.spikeTimer = 0.36; p.spikeDir = spikeDirFrom(p, inp); p.squash = 1.16;
+        } else if (dir !== 0) {
+          p.diving = true; p.diveTimer = 0.26; p.vx = dir * 560; p.squash = 0.78; emitSfx('dive'); spawnParticles(p.x, GROUND_Y - 8, '#f5deb3', 7, 130);
+        } else { p.squash = 0.9; }
+      } else if (p.spikeTimer > 0.26 && p.spikeDir && !inp.lockDir) {
+        // Short grace window: direction pressed a few frames after the spike key still counts.
+        const d = spikeDirFrom(p, inp);
+        if (d.hx !== 0 || d.vy !== 0) p.spikeDir = d;
       }
     }
     if (!p.onGround) {
       p.vy += 1480 * dt; p.y += p.vy * dt;
-      if (p.y >= GROUND_Y) { p.y = GROUND_Y; p.vy = 0; p.onGround = true; p.squash = 0.84; spawnParticles(p.x, GROUND_Y - 3, '#f7e5be', 4, 70); }
+      if (p.y >= GROUND_Y) { p.y = GROUND_Y; p.vy = 0; p.onGround = true; p.squash = 0.84; p.spikeTimer = 0; p.spikeDir = null; spawnParticles(p.x, GROUND_Y - 3, '#f7e5be', 4, 70); }
     }
     if (p.x < p.minX) p.x = p.minX; if (p.x > p.maxX) p.x = p.maxX;
   }
+
   function resolvePlayerBallCollision(p, inp) {
     const cx = p.x, cy = p.y - (p.diving ? 34 : 54);
-    const activeR = (!p.onGround && (p.spikeTimer > 0 || inp.hit)) ? p.r + 6 : p.r;
+    const armed = (p.spikeTimer > 0 && !!p.spikeDir) || (!p.onGround && !!inp.hit);
+    const activeR = (!p.onGround && armed) ? p.r + 6 : p.r;
     const dx = ball.x - cx, dy = ball.y - cy, dist = Math.hypot(dx, dy), minDist = ball.r + activeR;
     if (dist < minDist && dist > 0.001) {
       const nx = dx / dist, ny = dy / dist;
       ball.x = cx + nx * (minDist + 1); ball.y = cy + ny * (minDist + 1);
       if (p.hitCooldown > 0) return; p.hitCooldown = 0.08;
-      if ((p.spikeTimer > 0) || (!p.onGround && inp.hit)) {
-        // Authentic 1997 Pikachu Volleyball absolute-direction Power Hit!
-        // Direction keys held at contact directly overwrite the ball's velocity vector.
-        const side = p.id === 'p1' ? 1 : -1;
-        const left = !!inp.left;
-        const right = !!inp.right;
-        const up = !!inp.up;
-        const down = !!inp.down;
-
-        // Horizontal priority rule (matches original Pikachu Volleyball: Left takes priority if both pressed)
-        const hx = left ? -1 : (right ? 1 : 0);
-        const vyDir = down ? 1 : (up ? -1 : 0);
-
-        let vx = side * 640, vy = -55, pwr = 1, pCol = '#ff4500', label = '';
-
+      if (armed) {
+        // Absolute-direction power spike: whichever way you aim is where the ball goes (true 45 degree diagonals).
+        const d = (p.spikeTimer > 0 && p.spikeDir) ? p.spikeDir : spikeDirFrom(p, inp);
+        const hx = d.hx, vyDir = d.vy, side = p.id === 'p1' ? 1 : -1, S = 600;
+        let vx = side * 640, vy = -55, pwr = 1, pCol = '#ff6b00', label = '';
         if (hx !== 0 && vyDir === 1) {
-          // ↙ 左下 / ↘ 右下：45° 火箭暴扣
-          vx = hx * 590; vy = 470; pwr = 1; pCol = '#ff3b30'; label = '火箭暴扣！';
+          vx = hx * S; vy = S; pwr = 1; pCol = '#ff3b30'; label = '火箭暴扣！';
         } else if (hx !== 0 && vyDir === -1) {
-          // ↖ 左上 / ↗ 右上：45° 高速斜飛殺球
-          vx = hx * 560; vy = -480; pwr = 2; pCol = '#facc15'; label = hx < 0 ? '左上殺球！' : '右上殺球！';
+          vx = hx * S; vy = -S; pwr = 2; pCol = '#facc15'; label = hx < 0 ? '左上殺球！' : '右上殺球！';
         } else if (hx !== 0) {
-          // ← 左 / → 右：超快水平直線殺球
           vx = hx * 740; vy = -35; pwr = 1; pCol = '#ff4500'; label = '直線暴扣！';
         } else if (vyDir === 1) {
-          // ↓ 下：貼網陡直急墜殺球
           vx = side * 240; vy = 540; pwr = 1; pCol = '#ff3b30'; label = '急墜殺球！';
         } else if (vyDir === -1) {
-          // ↑ 上：高速衝天殺球（強力爆發！）
           vx = side * 460; vy = -540; pwr = 1; pCol = '#ff6b00'; label = '衝天殺球！';
-        } else {
-          // 無方向鍵：經典向對手平飛殺球
-          vx = side * 640; vy = -55; pwr = 1; pCol = '#ff6b00';
         }
-
-        ball.vx = vx;
-        ball.vy = vy;
-        ball.power = pwr;
-        ball.vAngle = (vx >= 0 ? 1 : -1) * (pwr === 1 ? 26 : (pwr === 2 ? 22 : 10));
-        hitStop = pwr > 0 ? 0.045 : 0.02;
-        shake = pwr === 1 ? 10 : (pwr === 2 ? 7 : 3);
+        ball.vx = vx; ball.vy = vy; ball.power = pwr;
+        ball.vAngle = (vx >= 0 ? 1 : -1) * (pwr === 1 ? 26 : 22);
+        hitStop = 0.045; shake = pwr === 1 ? 10 : 7;
         emitSfx('spike');
-        spawnParticles(ball.x, ball.y, pCol, pwr > 0 ? 15 : 8, pwr > 0 ? 290 : 160);
-        if (pwr > 0) spawnParticles(ball.x, ball.y, '#fff7cc', 8, 200);
+        spawnParticles(ball.x, ball.y, pCol, 15, 290);
+        spawnParticles(ball.x, ball.y, '#fff7cc', 8, 200);
         if (label && state === 'play') { bannerText = label; bannerTimer = 0.6; }
+        p.spikeDir = null; p.spikeTimer = 0.14;
       } else {
         const speed = p.diving ? 470 : 410;
         ball.vx = Math.max(-560, Math.min(560, nx * speed + p.vx * 0.42));
@@ -840,7 +939,7 @@
         const winner = ball.x < NET_X ? 'p2' : 'p1';
         scores[winner]++; lastWinner = winner; emitSfx('score');
         spawnParticles(ball.x, GROUND_Y - 6, '#ffe066', 18, 250); shake = 6;
-        const winName = charLabel(winner === 'p1' ? p1Look.char : p2Look.char);
+        const winName = sideName(winner);
         if (scores[winner] >= WIN_SCORE) {
           state = 'win'; emitSfx('win');
           document.getElementById('winTitle').textContent = `🎉 ${winName}獲勝！`;
@@ -923,6 +1022,16 @@
     ctx.fillStyle = 'rgba(29,78,216,0.28)';
     for (let y = NET_TOP + 18; y < GROUND_Y; y += 20) ctx.fillRect(NET_X - NET_W / 2 + 1, y, NET_W - 2, 4);
   }
+  function drawNameTag(p, text, color) {
+    ctx.save();
+    ctx.font = '800 12px "Microsoft JhengHei", sans-serif'; ctx.textAlign = 'center';
+    const w = ctx.measureText(text).width + 18;
+    const x = p.x, y = p.y - 150;
+    ctx.fillStyle = 'rgba(15,23,42,0.68)';
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - 15, w, 20, 10); ctx.fill();
+    ctx.fillStyle = color; ctx.fillText(text, x, y - 1);
+    ctx.restore();
+  }
   function drawPlayer(p, look) {
     let pose = 'idle';
     if (p.diving || p.spikeTimer > 0) pose = 'spike';
@@ -932,6 +1041,7 @@
     const bob = pose === 'run' ? Math.abs(Math.sin(p.runPhase)) * 7 : 0;
     const diveRot = p.diving ? p.facing * 0.22 : ((p.spikeTimer > 0 && !p.onGround) ? p.facing * 0.14 : 0);
     drawPlush(ctx, look, pose, p.x, p.y - bob, p.facing, baseH, p.squash, diveRot);
+    drawNameTag(p, tags[p.id], p.id === 'p1' ? '#fde68a' : '#bbf7d0');
   }
   function drawBall() {
     for (let i = 0; i < ballTrail.length; i++) {
@@ -973,8 +1083,8 @@
       ctx.fillStyle = '#0f172a'; ctx.font = '900 28px "Microsoft JhengHei", sans-serif';
       ctx.fillText(String(score), x, 98); ctx.restore();
     };
-    drawBadge(120, `${charLabel(p1Look.char)} (1P)`, scores.p1, '#d97706');
-    drawBadge(W - 120, `${charLabel(p2Look.char)} (${mode === '1p' ? '電腦' : (mode === '2p' ? '2P' : '連線')})`, scores.p2, '#16a34a');
+    drawBadge(120, `${charLabel(p1Look.char)}・${tags.p1}`, scores.p1, '#d97706');
+    drawBadge(W - 120, `${charLabel(p2Look.char)}・${tags.p2}`, scores.p2, '#16a34a');
     if (bannerTimer > 0 && bannerText) {
       ctx.save(); ctx.globalAlpha = Math.min(1, bannerTimer * 2);
       ctx.font = '900 38px "Microsoft JhengHei", sans-serif'; ctx.textAlign = 'center';
@@ -990,12 +1100,19 @@
   }
   function renderPreview(t) {
     if (state !== 'title') return;
-    pCtx.clearRect(0, 0, 180, 180);
-    const bob = Math.sin(t * 3.5) * 4;
-    const facing = myChar === 'fufu' ? 1 : -1;
-    pCtx.fillStyle = 'rgba(15,23,42,0.16)';
-    pCtx.beginPath(); pCtx.ellipse(90, 152, 40 - bob * 0.6, 8, 0, 0, Math.PI * 2); pCtx.fill();
-    drawPlush(pCtx, { char: myChar, set: mySet }, 'idle', 90, 148 - Math.abs(bob), facing, myChar === 'fufu' ? 128 : 132, 1 + Math.sin(t * 3.5) * 0.02, 0);
+    for (const who of ['me', 'opp']) {
+      const cv = document.getElementById('prev-' + who);
+      if (!cv) continue;
+      const c = cv.getContext('2d');
+      c.clearRect(0, 0, 140, 140);
+      const s = sel[who];
+      const bob = Math.sin(t * 3.5 + (who === 'opp' ? 1.2 : 0)) * 4;
+      const natural = s.char === 'fufu' ? 1 : -1;
+      const facing = s.side === 'left' ? 1 : (s.side === 'right' ? -1 : natural);
+      c.fillStyle = 'rgba(15,23,42,0.16)';
+      c.beginPath(); c.ellipse(70, 122, 34 - bob * 0.6, 7, 0, 0, Math.PI * 2); c.fill();
+      drawPlush(c, { char: s.char, set: hasSet(s.char, s.set) ? s.set : 'default' }, 'idle', 70, 118 - Math.abs(bob), facing, s.char === 'fufu' ? 100 : 104, 1 + Math.sin(t * 3.5) * 0.02, 0);
+    }
   }
 
   let lastTime = performance.now();
@@ -1007,13 +1124,13 @@
       if (shake > 0) shake = Math.max(0, shake - dt * 32);
       if (mode === 'online_guest') {
         if (conn && conn.open && now - lastNetSend > 24) {
-          const gi = readP1Input();
+          const gi = readHuman1();
           conn.send({ t: 'in', l: gi.left ? 1 : 0, r: gi.right ? 1 : 0, u: gi.up ? 1 : 0, d: gi.down ? 1 : 0, j: gi.jump ? 1 : 0, h: gi.hit ? 1 : 0 });
           lastNetSend = now;
         }
       } else if (hitStop > 0) hitStop -= dt;
       else if (state === 'play') {
-        const i1 = readP1Input(), i2 = readP2Input();
+        const i1 = getInput('p1'), i2 = getInput('p2');
         updatePlayer(p1, i1, dt); updatePlayer(p2, i2, dt); updateBall(dt);
         resolvePlayerBallCollision(p1, i1); resolvePlayerBallCollision(p2, i2);
       } else if (state === 'point') {
@@ -1026,7 +1143,7 @@
           p1: [Math.round(p1.x), Math.round(p1.y), Math.round(p1.vx), p1.onGround ? 1 : 0, p1.diving ? 1 : 0, +p1.spikeTimer.toFixed(2), +p1.squash.toFixed(2)],
           p2: [Math.round(p2.x), Math.round(p2.y), Math.round(p2.vx), p2.onGround ? 1 : 0, p2.diving ? 1 : 0, +p2.spikeTimer.toFixed(2), +p2.squash.toFixed(2)],
           b: [Math.round(ball.x), Math.round(ball.y), +ball.angle.toFixed(2), ball.power],
-          s: [scores.p1, scores.p2], l1: p1Look, l2: p2Look,
+          s: [scores.p1, scores.p2], l1: p1Look, l2: p2Look, tg: tags,
           st: state, bg: bgTheme, bt: bannerTimer > 0 ? bannerText : '', fx: pendingSfx
         });
         pendingSfx = []; lastNetSend = now;
@@ -1045,8 +1162,10 @@
     renderPreview(now / 1000);
     requestAnimationFrame(loop);
   }
-  refreshDressUI();
+  refreshPanels();
   requestAnimationFrame(loop);
+  // Test hook (only when the URL ends with #test): lets automated checks drive the physics directly.
+  if (location.hash === '#test') window.__t = { p1, p2, ball, sel, ctrl, tags, p1Look, p2Look, spikeDirFrom, updatePlayer, resolvePlayerBallCollision, updateBall, startGame, getInput, resolveSides, prepareMatch, applyAssignment, getState: () => state, setState: s => { state = s; } };
 })();
 </script>
 </body>
