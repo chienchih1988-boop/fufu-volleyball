@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>福福打排球｜福福 vs. 蜜魯</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   html, body {
@@ -105,6 +106,7 @@
     <div class="controls-bar">
       <button id="btnMode1P" class="active">單人 vs 電腦</button>
       <button id="btnMode2P">雙人對戰</button>
+      <button id="btnModeOnline">🌐 網路對戰</button>
       <select id="selDiff" title="電腦難度">
         <option value="easy">難度：輕鬆</option>
         <option value="normal" selected>難度：標準</option>
@@ -132,6 +134,34 @@
       <div class="btn-row">
         <button id="btnStart1P" class="primary">開始遊戲（單人 vs 蜜魯）</button>
         <button id="btnStart2P" style="background:#ffffff;color:#1b4965;">雙人同機對戰</button>
+        <button id="btnStartOnline" style="background:#16a34a;color:#fff;">🌐 房號網路對戰</button>
+      </div>
+    </div>
+
+    <div id="netOverlay" class="overlay hidden">
+      <h1>🌐 網路連線對戰</h1>
+      <div id="netMenu" style="background:rgba(15,23,42,0.72);padding:20px 24px;border-radius:20px;max-width:420px;width:92%;box-shadow:0 12px 30px rgba(0,0,0,0.35);">
+        <div style="margin-bottom:14px;">
+          <div style="font-size:14px;color:#fde68a;font-weight:800;margin-bottom:8px;">我是房主（操控福福 1P）</div>
+          <button id="btnCreateRoom" class="primary" style="width:100%;font-size:16px;padding:11px;">建立房間（產生 4 碼房號）</button>
+        </div>
+        <div style="height:1px;background:rgba(255,255,255,0.2);margin:14px 0;"></div>
+        <div>
+          <div style="font-size:14px;color:#86efac;font-weight:800;margin-bottom:8px;">我是訪客（操控蜜魯 2P）</div>
+          <div style="display:flex;gap:8px;justify-content:center;">
+            <input id="inputRoomCode" type="tel" maxlength="4" placeholder="輸入 4 碼房號" style="width:165px;font-size:20px;font-weight:900;text-align:center;letter-spacing:4px;border:none;border-radius:12px;padding:8px 10px;outline:none;color:#0f172a;" />
+            <button id="btnJoinRoom" style="background:#16a34a;color:#fff;font-size:15px;padding:10px 18px;border-radius:12px;">加入房間</button>
+          </div>
+        </div>
+        <div id="netStatus" style="margin-top:14px;font-size:14px;color:#e2e8f0;min-height:22px;"></div>
+        <div id="netRoomInfo" style="display:none;margin-top:10px;background:rgba(255,255,255,0.12);padding:12px;border-radius:14px;">
+          <div style="font-size:12px;color:#cbd5e1;">請將這組房號告訴朋友：</div>
+          <div id="netCodeDisplay" style="font-size:38px;font-weight:900;letter-spacing:8px;color:#fde047;margin:4px 0;">----</div>
+          <button id="btnCopyLink" style="background:#38bdf8;color:#0f172a;font-size:13px;padding:6px 14px;border-radius:999px;">複製邀請連結</button>
+        </div>
+        <div style="margin-top:16px;">
+          <button id="btnNetClose" style="background:rgba(255,255,255,0.2);color:#fff;font-size:13px;padding:7px 18px;">取消／返回</button>
+        </div>
       </div>
     </div>
 
@@ -248,11 +278,22 @@
   };
 
   // --- UI State ---
-  let mode = '1p'; // '1p' | '2p'
+  let mode = '1p'; // '1p' | '2p' | 'online_host' | 'online_guest'
   let difficulty = 'normal';
   let bgTheme = 'beach'; // 'beach' | 'sunset' | 'park' | 'room'
   let paused = false;
   let state = 'title'; // 'title' | 'serve' | 'play' | 'point' | 'win'
+
+  // --- P2P Online State (PeerJS 4-digit room) ---
+  const ROOM_PREFIX = 'fufu-vb-';
+  let peer = null;
+  let conn = null;
+  let netRole = null; // 'host' | 'guest' | null
+  let remoteInput = { left: false, right: false, jump: false, hit: false, hitPressed: false };
+  let prevRemoteHit = false;
+  let lastNetSend = 0;
+  let pendingSfx = [];
+  let currentRoomCode = '';
   let pointTimer = 0;
   let lastWinner = 'p1';
   let serveSide = 'p1';
@@ -325,15 +366,205 @@
 
   // --- Buttons ---
   const startOverlay = document.getElementById('startOverlay');
+  const netOverlay = document.getElementById('netOverlay');
   const pauseOverlay = document.getElementById('pauseOverlay');
   const winOverlay = document.getElementById('winOverlay');
   const btnMode1P = document.getElementById('btnMode1P');
   const btnMode2P = document.getElementById('btnMode2P');
+  const btnModeOnline = document.getElementById('btnModeOnline');
   const selDiff = document.getElementById('selDiff');
   const selBg = document.getElementById('selBg');
   const btnPause = document.getElementById('btnPause');
   const btnFullscreen = document.getElementById('btnFullscreen');
   const btnMute = document.getElementById('btnMute');
+  const netStatus = document.getElementById('netStatus');
+  const netRoomInfo = document.getElementById('netRoomInfo');
+  const netCodeDisplay = document.getElementById('netCodeDisplay');
+  const inputRoomCode = document.getElementById('inputRoomCode');
+
+  function cleanupNet() {
+    if (conn) { try { conn.close(); } catch (e) {} conn = null; }
+    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+    netRole = null;
+    currentRoomCode = '';
+    remoteInput = { left: false, right: false, jump: false, hit: false, hitPressed: false };
+    prevRemoteHit = false;
+    netRoomInfo.style.display = 'none';
+  }
+
+  function openNetOverlay() {
+    paused = false;
+    pauseOverlay.classList.add('hidden');
+    winOverlay.classList.add('hidden');
+    startOverlay.classList.add('hidden');
+    netOverlay.classList.remove('hidden');
+    netStatus.textContent = '';
+    if (!netRole) netRoomInfo.style.display = 'none';
+  }
+
+  function emitSfx(name) {
+    if (sfx[name]) sfx[name]();
+    if (netRole === 'host') pendingSfx.push(name);
+  }
+
+  function setupHostConn(c) {
+    conn = c;
+    netStatus.textContent = '✅ 蜜魯已連線！即將開始比賽...';
+    conn.on('data', data => {
+      if (data && data.t === 'in') {
+        const hit = !!data.h;
+        remoteInput.left = !!data.l;
+        remoteInput.right = !!data.r;
+        remoteInput.jump = !!data.j;
+        remoteInput.hitPressed = hit && !prevRemoteHit;
+        remoteInput.hit = hit;
+        prevRemoteHit = hit;
+      } else if (data && data.t === 'restart') {
+        startGame('online_host');
+      }
+    });
+    conn.on('close', () => {
+      bannerText = '對手已離線';
+      bannerTimer = 2.5;
+      netRole = null;
+      conn = null;
+    });
+    conn.on('open', () => {
+      netOverlay.classList.add('hidden');
+      startGame('online_host');
+    });
+  }
+
+  function createRoom() {
+    ensureAudio();
+    if (typeof Peer === 'undefined') {
+      netStatus.textContent = '❌ 無法載入連線模組，請確認網路連線';
+      return;
+    }
+    cleanupNet();
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    currentRoomCode = code;
+    netRole = 'host';
+    netStatus.textContent = '⏳ 正在建立房間...';
+    peer = new Peer(ROOM_PREFIX + code);
+    peer.on('open', () => {
+      netStatus.textContent = '等待朋友輸入房號加入...';
+      netCodeDisplay.textContent = code;
+      netRoomInfo.style.display = 'block';
+    });
+    peer.on('connection', c => {
+      if (conn) { c.close(); return; }
+      setupHostConn(c);
+    });
+    peer.on('error', err => {
+      if (err && err.type === 'unavailable-id') {
+        createRoom();
+      } else {
+        netStatus.textContent = '❌ 建立失敗：' + (err.type || err.message || '網路錯誤');
+      }
+    });
+  }
+
+  function joinRoom(codeOverride) {
+    ensureAudio();
+    if (typeof Peer === 'undefined') {
+      netStatus.textContent = '❌ 無法載入連線模組，請確認網路連線';
+      return;
+    }
+    const code = String(codeOverride || inputRoomCode.value || '').trim().replace(/\D/g, '');
+    if (code.length !== 4) {
+      netStatus.textContent = '請輸入正確的 4 碼數字房號';
+      return;
+    }
+    cleanupNet();
+    netRole = 'guest';
+    currentRoomCode = code;
+    netStatus.textContent = `⏳ 正在連線至房間 ${code}...`;
+    peer = new Peer();
+    peer.on('open', () => {
+      const c = peer.connect(ROOM_PREFIX + code, { reliable: true });
+      conn = c;
+      const timer = setTimeout(() => {
+        if (!c.open) netStatus.textContent = '❌ 找不到這個房號或連線逾時，請確認房主仍在房間頁面';
+      }, 8000);
+      c.on('open', () => {
+        clearTimeout(timer);
+        netStatus.textContent = '✅ 連線成功！';
+        netOverlay.classList.add('hidden');
+        setModeUI('online_guest');
+        startOverlay.classList.add('hidden');
+        winOverlay.classList.add('hidden');
+        pauseOverlay.classList.add('hidden');
+        state = 'play';
+      });
+      c.on('data', data => {
+        if (!data || data.t !== 'st') return;
+        p1.x = data.p1[0]; p1.y = data.p1[1]; p1.vx = data.p1[2]; p1.onGround = !!data.p1[3];
+        p1.diving = !!data.p1[4]; p1.spikeTimer = data.p1[5]; p1.squash = data.p1[6];
+        p2.x = data.p2[0]; p2.y = data.p2[1]; p2.vx = data.p2[2]; p2.onGround = !!data.p2[3];
+        p2.diving = !!data.p2[4]; p2.spikeTimer = data.p2[5]; p2.squash = data.p2[6];
+        ball.x = data.b[0]; ball.y = data.b[1]; ball.angle = data.b[2]; ball.power = data.b[3];
+        ballTrail.push({ x: ball.x, y: ball.y, power: ball.power });
+        if (ballTrail.length > 14) ballTrail.shift();
+        scores.p1 = data.s[0]; scores.p2 = data.s[1];
+        if (data.bg && data.bg !== bgTheme) { bgTheme = data.bg; selBg.value = data.bg; }
+        if (data.bt) { bannerText = data.bt; bannerTimer = Math.max(bannerTimer, 0.25); }
+        if (Array.isArray(data.fx)) {
+          data.fx.forEach(n => { if (sfx[n]) sfx[n](); });
+        }
+        if (data.st === 'win' && state !== 'win') {
+          state = 'win';
+          const w = scores.p1 >= WIN_SCORE ? 'p1' : 'p2';
+          document.getElementById('winTitle').textContent = w === 'p1' ? '🎉 福福獲勝！' : '🎉 蜜魯獲勝！';
+          document.getElementById('winSub').textContent = `最終比分  福福 ${scores.p1} : ${scores.p2} 蜜魯`;
+          winOverlay.classList.remove('hidden');
+        } else if (data.st !== 'win' && state === 'win') {
+          winOverlay.classList.add('hidden');
+          state = data.st;
+        } else {
+          state = data.st;
+        }
+      });
+      c.on('close', () => {
+        clearTimeout(timer);
+        bannerText = '與房主斷線';
+        bannerTimer = 2.5;
+        netRole = null;
+        conn = null;
+      });
+      c.on('error', () => {
+        clearTimeout(timer);
+        netStatus.textContent = '❌ 連線失敗，請確認房號是否正確';
+      });
+    });
+    peer.on('error', err => {
+      netStatus.textContent = '❌ 連線錯誤：' + (err.type || err.message || '無法連線');
+    });
+  }
+
+  document.getElementById('btnCreateRoom').onclick = createRoom;
+  document.getElementById('btnJoinRoom').onclick = () => joinRoom();
+  document.getElementById('btnCopyLink').onclick = () => {
+    if (!currentRoomCode) return;
+    const url = `${location.origin}${location.pathname}?room=${currentRoomCode}`;
+    if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
+    netStatus.textContent = `已複製邀請連結！房號：${currentRoomCode}`;
+  };
+  document.getElementById('btnNetClose').onclick = () => {
+    cleanupNet();
+    netOverlay.classList.add('hidden');
+    if (state === 'title') startOverlay.classList.remove('hidden');
+    setModeUI('1p');
+  };
+  btnModeOnline.onclick = () => { ensureAudio(); openNetOverlay(); };
+  document.getElementById('btnStartOnline').onclick = () => { ensureAudio(); openNetOverlay(); };
+  // Auto-fill if URL has ?room=XXXX
+  const urlRoom = new URLSearchParams(location.search).get('room');
+  if (urlRoom && /^\d{4}$/.test(urlRoom)) {
+    inputRoomCode.value = urlRoom;
+    openNetOverlay();
+    netStatus.textContent = `已自動帶入房號 ${urlRoom}，點「加入房間」即可連線！`;
+  }
 
   btnFullscreen.onclick = () => {
     if (!document.fullscreenElement) {
@@ -358,10 +589,11 @@
     mode = m;
     btnMode1P.classList.toggle('active', m === '1p');
     btnMode2P.classList.toggle('active', m === '2p');
+    btnModeOnline.classList.toggle('active', m === 'online_host' || m === 'online_guest');
     selDiff.style.display = m === '1p' ? 'inline-block' : 'none';
   }
-  btnMode1P.onclick = () => { ensureAudio(); setModeUI('1p'); startGame('1p'); };
-  btnMode2P.onclick = () => { ensureAudio(); setModeUI('2p'); startGame('2p'); };
+  btnMode1P.onclick = () => { ensureAudio(); cleanupNet(); setModeUI('1p'); startGame('1p'); };
+  btnMode2P.onclick = () => { ensureAudio(); cleanupNet(); setModeUI('2p'); startGame('2p'); };
   selDiff.onchange = () => { difficulty = selDiff.value; };
   selBg.onchange = () => { bgTheme = selBg.value; };
   btnPause.onclick = () => { ensureAudio(); togglePause(); };
@@ -370,10 +602,28 @@
     muted = !muted;
     btnMute.textContent = muted ? '🔇 音效關' : '🔊 音效開';
   };
-  document.getElementById('btnRestart').onclick = () => { ensureAudio(); startGame(mode); };
-  document.getElementById('btnStart1P').onclick = () => { ensureAudio(); setModeUI('1p'); startGame('1p'); };
-  document.getElementById('btnStart2P').onclick = () => { ensureAudio(); setModeUI('2p'); startGame('2p'); };
-  document.getElementById('btnPlayAgain').onclick = () => { ensureAudio(); startGame(mode); };
+  document.getElementById('btnRestart').onclick = () => {
+    ensureAudio();
+    if (netRole === 'guest' && conn && conn.open) {
+      conn.send({ t: 'restart' });
+    } else if (netRole === 'host') {
+      startGame('online_host');
+    } else {
+      startGame(mode);
+    }
+  };
+  document.getElementById('btnStart1P').onclick = () => { ensureAudio(); cleanupNet(); setModeUI('1p'); startGame('1p'); };
+  document.getElementById('btnStart2P').onclick = () => { ensureAudio(); cleanupNet(); setModeUI('2p'); startGame('2p'); };
+  document.getElementById('btnPlayAgain').onclick = () => {
+    ensureAudio();
+    if (netRole === 'guest' && conn && conn.open) {
+      conn.send({ t: 'restart' });
+    } else if (netRole === 'host') {
+      startGame('online_host');
+    } else {
+      startGame(mode);
+    }
+  };
 
   function resetRound(side) {
     p1.x = 180; p1.y = GROUND_Y; p1.vx = 0; p1.vy = 0; p1.onGround = true; p1.diving = false; p1.spikeTimer = 0; p1.squash = 1;
@@ -412,16 +662,21 @@
   }
 
   function readP1Input() {
-    const left = !!(keys['KeyA'] || (mode === '1p' && keys['ArrowLeft']) || touch.p1Left);
-    const right = !!(keys['KeyD'] || (mode === '1p' && keys['ArrowRight']) || touch.p1Right);
-    const jump = !!(keys['KeyW'] || (mode === '1p' && keys['ArrowUp']) || touch.p1Jump);
-    const hit = !!(keys['Space'] || keys['KeyF'] || (mode === '1p' && (keys['Enter'] || keys['KeyZ'])) || touch.p1Hit);
+    const left = !!(keys['KeyA'] || (mode !== '2p' && keys['ArrowLeft']) || touch.p1Left);
+    const right = !!(keys['KeyD'] || (mode !== '2p' && keys['ArrowRight']) || touch.p1Right);
+    const jump = !!(keys['KeyW'] || (mode !== '2p' && keys['ArrowUp']) || touch.p1Jump);
+    const hit = !!(keys['Space'] || keys['KeyF'] || (mode !== '2p' && (keys['Enter'] || keys['KeyZ'])) || touch.p1Hit);
     const hitPressed = hit && !prevP1Hit;
     prevP1Hit = hit;
     return { left, right, jump, hit, hitPressed };
   }
 
   function readP2Input() {
+    if (mode === 'online_host') {
+      const inp = { ...remoteInput };
+      remoteInput.hitPressed = false;
+      return inp;
+    }
     if (mode === '2p') {
       const left = !!keys['ArrowLeft'];
       const right = !!keys['ArrowRight'];
@@ -504,7 +759,7 @@
         p.vy = -595;
         p.onGround = false;
         p.squash = 1.18;
-        sfx.jump();
+        emitSfx('jump');
         spawnParticles(p.x, GROUND_Y - 4, '#f7e5be', 5, 90);
       }
 
@@ -517,7 +772,7 @@
           p.diveTimer = 0.26;
           p.vx = dir * 560;
           p.squash = 0.78;
-          sfx.dive();
+          emitSfx('dive');
           spawnParticles(p.x, GROUND_Y - 8, '#f5deb3', 7, 130);
         } else {
           p.spikeTimer = 0.16;
@@ -576,7 +831,7 @@
         ball.vAngle = aimX * 22;
         hitStop = 0.045;
         shake = 9;
-        sfx.spike();
+        emitSfx('spike');
         spawnParticles(ball.x, ball.y, '#ff9f1c', 16, 300);
         spawnParticles(ball.x, ball.y, '#fff3b0', 10, 220);
       } else {
@@ -587,7 +842,7 @@
         ball.vx = Math.max(-560, Math.min(560, ball.vx));
         ball.power = 0;
         ball.vAngle = ball.vx * 0.025;
-        sfx.hit();
+        emitSfx('hit');
         spawnParticles(ball.x, ball.y, '#ffffff', 7, 130);
       }
       p.squash = 1.15;
@@ -608,12 +863,12 @@
     if (ball.x - ball.r < 0) {
       ball.x = ball.r;
       ball.vx = Math.abs(ball.vx) * 0.92;
-      sfx.hit();
+      emitSfx('hit');
     }
     if (ball.x + ball.r > W) {
       ball.x = W - ball.r;
       ball.vx = -Math.abs(ball.vx) * 0.92;
-      sfx.hit();
+      emitSfx('hit');
     }
     if (ball.y - ball.r < 0) {
       ball.y = ball.r;
@@ -632,7 +887,7 @@
       ball.vx = (ball.vx - 2 * dot * nx) * 0.85;
       ball.vy = (ball.vy - 2 * dot * ny) * 0.85;
       ball.power = 0;
-      sfx.net();
+      emitSfx('net');
     } else if (ball.y > NET_TOP && Math.abs(ball.x - NET_X) < ball.r + NET_W / 2) {
       // Net side bounce
       if (ball.x < NET_X) {
@@ -643,7 +898,7 @@
         ball.vx = Math.abs(ball.vx) * 0.75;
       }
       ball.power = 0;
-      sfx.net();
+      emitSfx('net');
     }
 
     // Ground score
@@ -656,12 +911,12 @@
         const winner = ball.x < NET_X ? 'p2' : 'p1';
         scores[winner]++;
         lastWinner = winner;
-        sfx.score();
+        emitSfx('score');
         spawnParticles(ball.x, GROUND_Y - 6, '#ffe066', 18, 250);
         shake = 6;
         if (scores[winner] >= WIN_SCORE) {
           state = 'win';
-          sfx.win();
+          emitSfx('win');
           document.getElementById('winTitle').textContent = winner === 'p1' ? '🎉 福福獲勝！' : '🎉 蜜魯獲勝！';
           document.getElementById('winSub').textContent = `最終比分  福福 ${scores.p1} : ${scores.p2} 蜜魯`;
           winOverlay.classList.remove('hidden');
@@ -990,7 +1245,7 @@
       ctx.restore();
     };
     drawBadge(120, '福福 (1P)', scores.p1, '#d97706');
-    drawBadge(W - 120, mode === '1p' ? '蜜魯 (電腦)' : '蜜魯 (2P)', scores.p2, '#16a34a');
+    drawBadge(W - 120, mode === '1p' ? '蜜魯 (電腦)' : (mode === 'online_host' || mode === 'online_guest' ? '蜜魯 (連線)' : '蜜魯 (2P)'), scores.p2, '#16a34a');
 
     if (bannerTimer > 0 && bannerText) {
       ctx.save();
@@ -1035,7 +1290,14 @@
       if (bannerTimer > 0) bannerTimer -= dt;
       if (shake > 0) shake = Math.max(0, shake - dt * 32);
 
-      if (hitStop > 0) {
+      if (mode === 'online_guest') {
+        // Guest sends local input & relies on host state snapshots
+        if (conn && conn.open && now - lastNetSend > 24) {
+          const gi = readP1Input();
+          conn.send({ t: 'in', l: gi.left ? 1 : 0, r: gi.right ? 1 : 0, j: gi.jump ? 1 : 0, h: gi.hit ? 1 : 0 });
+          lastNetSend = now;
+        }
+      } else if (hitStop > 0) {
         hitStop -= dt;
       } else if (state === 'play') {
         const i1 = readP1Input();
@@ -1051,6 +1313,23 @@
         if (pointTimer <= 0) {
           resetRound(lastWinner);
         }
+      }
+
+      // Host broadcasts state snapshot ~33Hz
+      if (mode === 'online_host' && conn && conn.open && now - lastNetSend > 28) {
+        conn.send({
+          t: 'st',
+          p1: [Math.round(p1.x), Math.round(p1.y), Math.round(p1.vx), p1.onGround ? 1 : 0, p1.diving ? 1 : 0, +p1.spikeTimer.toFixed(2), +p1.squash.toFixed(2)],
+          p2: [Math.round(p2.x), Math.round(p2.y), Math.round(p2.vx), p2.onGround ? 1 : 0, p2.diving ? 1 : 0, +p2.spikeTimer.toFixed(2), +p2.squash.toFixed(2)],
+          b: [Math.round(ball.x), Math.round(ball.y), +ball.angle.toFixed(2), ball.power],
+          s: [scores.p1, scores.p2],
+          st: state,
+          bg: bgTheme,
+          bt: bannerTimer > 0 ? bannerText : '',
+          fx: pendingSfx
+        });
+        pendingSfx = [];
+        lastNetSend = now;
       }
 
       // Update particles
