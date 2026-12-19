@@ -20,10 +20,48 @@
     position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20;
     max-width: calc(100vw - 20px);
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-    gap: 8px; padding: 6px 12px; border-radius: 999px;
-    background: rgba(255,255,255,0.82);
+    gap: 8px; padding: 6px 12px; border-radius: 16px;
+    background: rgba(255,255,255,0.84);
     box-shadow: 0 6px 18px rgba(0,0,0,0.16);
     backdrop-filter: blur(8px);
+  }
+  #btnMenuToggle {
+    display: none;
+    position: fixed; top: 10px; right: 10px; z-index: 25;
+    padding: 7px 14px; border-radius: 999px;
+    background: rgba(255,255,255,0.88); color: #1b4965;
+    font-size: 13px; font-weight: 800;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  }
+  #rotateBanner {
+    display: none;
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 22;
+    background: rgba(15,23,42,0.78); color: #fff;
+    padding: 8px 14px; border-radius: 12px;
+    font-size: 13px; font-weight: 700;
+    align-items: center; gap: 10px;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.28);
+    max-width: calc(100vw - 24px);
+    white-space: nowrap;
+  }
+  #rotateBanner button {
+    background: #ff8c42; color: #fff; padding: 5px 11px; font-size: 12px;
+  }
+  @media (max-width: 820px), (pointer: coarse) {
+    #btnMenuToggle { display: inline-flex; align-items: center; gap: 4px; }
+    .topbar {
+      top: 48px; right: 10px; left: auto; transform: none;
+      width: min(300px, calc(100vw - 20px));
+      flex-direction: column; align-items: stretch;
+      padding: 10px 12px; border-radius: 16px;
+      background: rgba(255,255,255,0.94);
+    }
+    .topbar.collapsed { display: none; }
+    .topbar .title { justify-content: center; padding-right: 0; font-size: 14px; }
+    .topbar .controls-bar { justify-content: center; gap: 6px; }
+  }
+  @media (orientation: portrait) and (max-width: 820px) {
+    #rotateBanner.show { display: flex; }
   }
   .title {
     font-size: 15px; font-weight: 800; color: #1b4965; letter-spacing: 0.5px;
@@ -101,7 +139,12 @@
 </head>
 <body>
 <div id="app">
-  <div class="topbar">
+  <button id="btnMenuToggle">☰ 選單</button>
+  <div id="rotateBanner" class="show">
+    <span>📱 橫放手機玩視野更大喔！</span>
+    <button id="btnRotateLock">一鍵橫屏</button>
+  </div>
+  <div id="topbar" class="topbar collapsed">
     <div class="title">🏐 福福打排球 <span style="font-size:12px;color:#64748b;font-weight:700;">福福 vs. 蜜魯</span></div>
     <div class="controls-bar">
       <button id="btnMode1P" class="active">單人 vs 電腦</button>
@@ -374,6 +417,32 @@
   const btnModeOnline = document.getElementById('btnModeOnline');
   const selDiff = document.getElementById('selDiff');
   const selBg = document.getElementById('selBg');
+  const topbar = document.getElementById('topbar');
+  const btnMenuToggle = document.getElementById('btnMenuToggle');
+  const rotateBanner = document.getElementById('rotateBanner');
+  const btnRotateLock = document.getElementById('btnRotateLock');
+
+  btnMenuToggle.onclick = () => {
+    const isCollapsed = topbar.classList.toggle('collapsed');
+    btnMenuToggle.textContent = isCollapsed ? '☰ 選單' : '✕ 收合';
+  };
+
+  async function enterLandscapeFullscreen() {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock('landscape');
+      }
+    } catch (e) {
+      bannerText = '請開啟手機自動旋轉並橫放';
+      bannerTimer = 2.0;
+    }
+    resizeCanvas();
+  }
+  btnRotateLock.onclick = enterLandscapeFullscreen;
+
   const btnPause = document.getElementById('btnPause');
   const btnFullscreen = document.getElementById('btnFullscreen');
   const btnMute = document.getElementById('btnMute');
@@ -393,6 +462,8 @@
   }
 
   function openNetOverlay() {
+    topbar.classList.add('collapsed');
+    btnMenuToggle.textContent = '☰ 選單';
     paused = false;
     pauseOverlay.classList.add('hidden');
     winOverlay.classList.add('hidden');
@@ -568,7 +639,7 @@
 
   btnFullscreen.onclick = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
+      enterLandscapeFullscreen();
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
@@ -637,6 +708,8 @@
   }
 
   function startGame(m) {
+    topbar.classList.add('collapsed');
+    btnMenuToggle.textContent = '☰ 選單';
     setModeUI(m);
     scores.p1 = 0; scores.p2 = 0;
     paused = false;
