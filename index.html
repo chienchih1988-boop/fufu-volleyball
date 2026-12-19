@@ -766,12 +766,10 @@
     }
   }
   // Direction used for a power spike. Left wins if both Left+Right are held.
-  // A lone "Up" only counts when it is a fresh tap in the air (so the jump key does not cause an accidental sky-spike);
-  // Up held together with Left/Right always counts (diagonal 45 degree spikes).
+  // Holding Up in the air counts directly as Up-spike (25° forward-up); Up+Left/Right stays 45° diagonal.
   function spikeDirFrom(p, inp) {
     const hx = inp.left ? -1 : (inp.right ? 1 : 0);
-    const upOk = !!inp.up && (hx !== 0 || p.upFresh);
-    const vy = inp.down ? 1 : (upOk ? -1 : 0);
+    const vy = inp.down ? 1 : (inp.up ? -1 : 0);
     return { hx, vy };
   }
   function readHuman1() {
@@ -897,7 +895,7 @@
         } else if (vyDir === 1) {
           vx = side * 240; vy = 540; pwr = 1; pCol = '#ff3b30'; label = '急墜殺球！';
         } else if (vyDir === -1) {
-          vx = side * 460; vy = -540; pwr = 1; pCol = '#ff6b00'; label = '衝天殺球！';
+          vx = side * 660; vy = -310; pwr = 1; pCol = '#ff6b00'; label = '上斜殺球！';
         }
         ball.vx = vx; ball.vy = vy; ball.power = pwr;
         ball.vAngle = (vx >= 0 ? 1 : -1) * (pwr === 1 ? 26 : 22);
