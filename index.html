@@ -765,8 +765,8 @@
       particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 0.35 + Math.random() * 0.3, maxLife: 0.65, r: 3 + Math.random() * 5, color });
     }
   }
-  // Direction used for a power spike. Left wins if both Left+Right are held.
-  // Holding Up in the air counts directly as Up-spike (25° forward-up); Up+Left/Right stays 45° diagonal.
+  // Authentic 1997 Pikachu Volleyball direction input:
+  // |hx|=1 gives 2x horizontal speed toward opponent court; vy = -1 (up), 0 (flat), +1 (down).
   function spikeDirFrom(p, inp) {
     const hx = inp.left ? -1 : (inp.right ? 1 : 0);
     const vy = inp.down ? 1 : (inp.up ? -1 : 0);
@@ -854,15 +854,12 @@
       if (inp.jump && p.onGround) { p.vy = -595; p.onGround = false; p.squash = 1.18; emitSfx('jump'); spawnParticles(p.x, GROUND_Y - 4, '#f7e5be', 5, 90); }
       if (inp.hitPressed) {
         if (!p.onGround) {
-          // Latch the direction at the moment the spike key is pressed.
-          p.spikeTimer = 0.36; p.spikeDir = spikeDirFrom(p, inp); p.squash = 1.16;
+          // Enter power-hit state; human direction is read live at ball contact (authentic Pikachu Volleyball),
+          // while CPU latches its planned direction.
+          p.spikeTimer = 0.36; p.spikeDir = inp.lockDir ? spikeDirFrom(p, inp) : null; p.squash = 1.16;
         } else if (dir !== 0) {
           p.diving = true; p.diveTimer = 0.26; p.vx = dir * 560; p.squash = 0.78; emitSfx('dive'); spawnParticles(p.x, GROUND_Y - 8, '#f5deb3', 7, 130);
         } else { p.squash = 0.9; }
-      } else if (p.spikeTimer > 0.26 && p.spikeDir && !inp.lockDir) {
-        // Short grace window: direction pressed a few frames after the spike key still counts.
-        const d = spikeDirFrom(p, inp);
-        if (d.hx !== 0 || d.vy !== 0) p.spikeDir = d;
       }
     }
     if (!p.onGround) {
@@ -874,41 +871,46 @@
 
   function resolvePlayerBallCollision(p, inp) {
     const cx = p.x, cy = p.y - (p.diving ? 34 : 54);
-    const armed = (p.spikeTimer > 0 && !!p.spikeDir) || (!p.onGround && !!inp.hit);
-    const activeR = (!p.onGround && armed) ? p.r + 6 : p.r;
+    const armed = !p.onGround && (p.spikeTimer > 0 || !!inp.hit);
+    const activeR = armed ? p.r + 6 : p.r;
     const dx = ball.x - cx, dy = ball.y - cy, dist = Math.hypot(dx, dy), minDist = ball.r + activeR;
     if (dist < minDist && dist > 0.001) {
       const nx = dx / dist, ny = dy / dist;
       ball.x = cx + nx * (minDist + 1); ball.y = cy + ny * (minDist + 1);
       if (p.hitCooldown > 0) return; p.hitCooldown = 0.08;
       if (armed) {
-        // Absolute-direction power spike: whichever way you aim is where the ball goes (true 45 degree diagonals).
-        const d = (p.spikeTimer > 0 && p.spikeDir) ? p.spikeDir : spikeDirFrom(p, inp);
-        const hx = d.hx, vyDir = d.vy, side = p.id === 'p1' ? 1 : -1, S = 600;
-        let vx = side * 640, vy = -55, pwr = 1, pCol = '#ff6b00', label = '';
-        if (hx !== 0 && vyDir === 1) {
-          vx = hx * S; vy = S; pwr = 1; pCol = '#ff3b30'; label = '火箭暴扣！';
-        } else if (hx !== 0 && vyDir === -1) {
-          vx = hx * S; vy = -S; pwr = 2; pCol = '#facc15'; label = hx < 0 ? '左上殺球！' : '右上殺球！';
-        } else if (hx !== 0) {
-          vx = hx * 740; vy = -35; pwr = 1; pCol = '#ff4500'; label = '直線暴扣！';
-        } else if (vyDir === 1) {
-          vx = side * 240; vy = 540; pwr = 1; pCol = '#ff3b30'; label = '急墜殺球！';
-        } else if (vyDir === -1) {
-          vx = side * 660; vy = -310; pwr = 1; pCol = '#ff6b00'; label = '上斜殺球！';
-        }
+        // Authentic 1997 Pikachu Volleyball power-hit physics (scaled to W=900, g=880):
+        // - Horizontal: always toward opponent court; |hx|=0 -> 1x short shot (400), |hx|=1 -> 2x fast long shot (800).
+        // - Vertical: max(|ball.vy|, 540) * vyDir * 1.75 (clamped to +-1150); vyDir=0 -> pure flat (0).
+        const d = (inp.lockDir && p.spikeDir) ? p.spikeDir : spikeDirFrom(p, inp);
+        const hasHoriz = d.hx !== 0 ? 1 : 0;
+        const vyDir = d.vy;
+        const toward = ball.x < NET_X ? 1 : -1;
+        const baseVy = Math.max(Math.abs(ball.vy), 540);
+        const vx = toward * (hasHoriz + 1) * 400;
+        const vy = vyDir === 0 ? 0 : Math.max(-1150, Math.min(1150, baseVy * vyDir * 1.75));
+        const pwr = vyDir === -1 ? 2 : 1;
+        const pCol = vyDir === 1 ? '#ff3b30' : (vyDir === -1 ? '#facc15' : '#ff6b00');
+        let label = '';
+        if (vyDir === 1) label = hasHoriz ? '高速斜扣！' : '急墜短扣！';
+        else if (vyDir === -1) label = hasHoriz ? '高飛長殺！' : '高飛吊殺！';
+        else label = hasHoriz ? '直線暴扣！' : '網前短球！';
         ball.vx = vx; ball.vy = vy; ball.power = pwr;
-        ball.vAngle = (vx >= 0 ? 1 : -1) * (pwr === 1 ? 26 : 22);
-        hitStop = 0.045; shake = pwr === 1 ? 10 : 7;
+        ball.vAngle = (vx >= 0 ? 1 : -1) * (hasHoriz ? 28 : 20);
+        hitStop = 0.045; shake = (hasHoriz || vyDir === 1) ? 10 : 7;
         emitSfx('spike');
         spawnParticles(ball.x, ball.y, pCol, 15, 290);
         spawnParticles(ball.x, ball.y, '#fff7cc', 8, 200);
         if (label && state === 'play') { bannerText = label; bannerTimer = 0.6; }
         p.spikeDir = null; p.spikeTimer = 0.14;
       } else {
-        const speed = p.diving ? 470 : 410;
-        ball.vx = Math.max(-560, Math.min(560, nx * speed + p.vx * 0.42));
-        ball.vy = Math.min(-340, ny * 540 - 160);
+        // Authentic 1997 Pikachu Volleyball normal bump: horizontal proportional to (ball.x - player.x), steady bounce.
+        let nvx = (ball.x - p.x) * 5.2;
+        if (Math.abs(nvx) < 20) nvx = (Math.random() - 0.5) * 60;
+        if (p.diving) nvx += p.vx * 0.22;
+        ball.vx = Math.max(-520, Math.min(520, nvx));
+        ball.vy = -Math.max(Math.abs(ball.vy), 540);
+        if (ball.vy < -720) ball.vy = -720;
         ball.power = 0; ball.vAngle = ball.vx * 0.025; emitSfx('hit');
         spawnParticles(ball.x, ball.y, '#ffffff', 7, 130);
       }
@@ -920,7 +922,7 @@
     ballTrail.push({ x: ball.x, y: ball.y, power: ball.power }); if (ballTrail.length > 14) ballTrail.shift();
     if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx) * 0.92; emitSfx('hit'); }
     if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx) * 0.92; emitSfx('hit'); }
-    if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy) * 0.7; }
+    if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy) * 0.88; }
     const ndx = ball.x - NET_X, ndy = ball.y - NET_TOP, ndist = Math.hypot(ndx, ndy);
     if (ndist < ball.r + NET_W / 2 + 2) {
       const nx = ndx / (ndist || 1), ny = ndy / (ndist || 1);
